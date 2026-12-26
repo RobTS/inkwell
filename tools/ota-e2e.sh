@@ -83,6 +83,7 @@ sudo mount -o loop,ro -t ext3 "$U/alpine.img.new" "$W/check"
 C=$W/check
 [ "$(cat "$C/etc/own/version")" = "$V" ] || fail "the staged image is $(cat "$C/etc/own/version")"
 [ "$(cat "$C/etc/own/release-repo" 2>/dev/null)" = "$REPO" ] || fail "the staged image does not update from $REPO"
+[ "$(cat "$C/etc/own/catalog" 2>/dev/null)" = "https://raw.githubusercontent.com/pragyaangaur/inkwell/main/catalog" ] || fail "the reviewed catalog was not configured"
 [ "$(cat "$C/etc/own/name")" = "CI Kindle" ] || fail "the name was not kept"
 grep -qxF "Verso|book|sh /mnt/us/verso/verso.sh inkwell" "$C/etc/own/apps" || fail "Verso was not kept"
 grep -qxF "Mine|gear|/usr/local/bin/mine" "$C/etc/own/apps" || fail "the owner's app was not kept"
