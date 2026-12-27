@@ -1060,7 +1060,17 @@ static int apply_size_to_all(int em) {
  * static TrueType files: MuPDF draws only the default weight of the
  * variable fonts that the fonts' own repositories ship. */
 static const char *const FONT_GET[] = {"Literata", "Bitter", "Lora", "Merriweather", "EB Garamond", "Crimson Pro",
-                                       "Source Serif 4", "Noto Serif", "Atkinson Hyperlegible", "Alegreya"};
+                                       "Source Serif 4", "Noto Serif", "Atkinson Hyperlegible", "Alegreya",
+                                       /* from FONT_GOOGLE on: ebook-fonts' Core collection */
+                                       "Libron", "Sourcerer", "Cartisse", "NV Charis", "NV Garamond", "NV Jost",
+                                       "NV Bitter", "NV Legible Next", "NV Palatium"};
+#define FONT_GOOGLE 10
+/* nicoverbruggen/ebook-fonts' Core collection (OFL), tuned for e-ink: the
+ * release's zip of plain TrueType files, pinned with its SHA-256 so a new
+ * release changes nothing until these lines do. A family's files are named
+ * after it with _ for spaces, such as NV_Bitter-BoldItalic.ttf. */
+#define EBOOK_FONTS_ZIP "https://github.com/nicoverbruggen/ebook-fonts/releases/download/v2026.08.05/other-core-fonts.zip"
+#define EBOOK_FONTS_SHA256 "66fd9295e2f22d32772be5c7b1451aac7fdcdcf1d495c761a93448d6de6a854c"
 #define FONT_CSS "/tmp/inkwell-fonts.css"
 
 static int curl_get(const char *url, const char *out) {
@@ -1124,6 +1134,27 @@ static int font_get(const char *family) {
     return 0;
 }
 
+/* Downloads an ebook-fonts family: checks the zip's SHA-256, takes the
+ * family's four files into a hidden folder, and moves it into place. */
+static int ebook_font_get(const char *family) {
+    static const char script[] =
+        "mkdir -p " READER_FONTS " && cd " READER_FONTS " || exit 1; "
+        "[ ! -e \"$3\" ] && [ ! -L \"$3\" ] || exit 1; "
+        "stage=$(mktemp -d .ebook-fonts.XXXXXX) || exit 1; "
+        "trap 'rm -rf \"$stage\"' EXIT; trap 'exit 1' HUP INT TERM; "
+        "curl -sfL --proto =https --proto-redir =https --max-time 600 -o \"$stage/part.zip\" -- \"$1\" && "
+        "echo \"$2  $stage/part.zip\" | sha256sum -c - && "
+        "python3 -c 'import sys, zipfile, pathlib, os; p=pathlib.Path(sys.argv[2]); z=zipfile.ZipFile(p / \"part.zip\"); "
+        "n=[sys.argv[1]+\"-\"+s+\".ttf\" for s in (\"Regular\",\"Bold\",\"Italic\",\"BoldItalic\")]; "
+        "assert all(z.namelist().count(m)==1 for m in n); "
+        "[(p / m).write_bytes(z.read(m)) for m in n]; z.close(); (p / \"part.zip\").unlink(); "
+        "assert not os.path.lexists(sys.argv[3]); p.rename(sys.argv[3])' \"$4\" \"$stage\" \"$3\" && sync";
+    char prefix[80];
+    snprintf(prefix, sizeof prefix, "%s", family);
+    for (char *c = prefix; *c; c++) if (*c == ' ') *c = '_';
+    return dict_sh(script, EBOOK_FONTS_ZIP, EBOOK_FONTS_SHA256, family, prefix, 0);
+}
+
 /* Scans the fonts again and keeps the chosen ones, the book's and the
  * dictionary card's, by name. */
 static void fonts_rescan(void) {
@@ -1160,7 +1191,7 @@ static void get_fonts(void) {
         } else {
             snprintf(msg, sizeof msg, "Downloading %s...", FONT_GET[k]);
             toast(msg);
-            if (font_get(FONT_GET[k])) {
+            if (k < FONT_GOOGLE ? font_get(FONT_GET[k]) : ebook_font_get(FONT_GET[k])) {
                 snprintf(msg, sizeof msg, "%s did not download. Is Wi-Fi on?", FONT_GET[k]);
                 toast(msg);
                 sleep(2);

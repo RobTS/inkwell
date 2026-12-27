@@ -1,11 +1,11 @@
 inkwell-app 1
 id verso
 name Verso (Inkwell PoC)
-version 0.6.8+pr118.3
+version 0.6.8+pr118.4
 editions common pw4
 boards pw4
-source https://github.com/jellydn/verso-inkwell/tree/3c5e41cd59e48679d3cd0860c701de3a0b7d3d32
-provenance Verso's scripts/package.sh at that commit (ShaderCompilation/Verso#118 on 0.6.8, with MOBI support), unsigned. Pre-release v0.6.8-inkwell-poc3 on jellydn/verso-inkwell.
+source https://github.com/jellydn/verso-inkwell/tree/2db0e9e6b22892b8cebf9772023e739ec5de6363
+provenance Verso's scripts/package.sh at that commit (ShaderCompilation/Verso#118 on 0.6.8, with MOBI support and Books font folders), unsigned. Pre-release v0.6.8-inkwell-poc4 on jellydn/verso-inkwell.
 licence AGPL-3.0
 needs display Takes the screen and touch while open, and hands them back on exit.
 needs drive Keeps its books index, settings and reading state in /mnt/us/verso.
@@ -13,6 +13,6 @@ needs root Runs as root, like every Inkwell app.
 needs power Controls suspend, frontlight and Wi-Fi around sleep and wake.
 needs network Uses Wi-Fi for requested progress sync and dictionary downloads.
 owns /mnt/us/verso
-archive 88a4bbd6c908279bb08415d55331adfba10e399e8590b2706ac23355179f9a54 https://github.com/jellydn/verso-inkwell/releases/download/v0.6.8-inkwell-poc3/verso-0.6.8.zip
+archive 3c4ea9e4ef3e5825b13b097865193b8652bf465b27414b71fc0cbb57711742d9 https://github.com/jellydn/verso-inkwell/releases/download/v0.6.8-inkwell-poc4/verso-0.6.8.zip
 extract verso/ /mnt/us/verso/
 home Verso|book|sh /mnt/us/verso/verso.sh inkwell
