@@ -6,6 +6,8 @@ The zip holds two folders, `linux` and `documents`. It needs about 1.5 GB of fre
 
 **Optional app catalogs (beta).** Settings has an Apps screen to review, install, update and remove compatible apps. The official catalog now offers Touchpad USB 3 and the Verso Inkwell fork (now recognizes Books font folders) on PW4 in either edition. You can also add your own catalogs explicitly. Apps run as root; the screen shows their source and requested permissions before installation. Quill and the games remain bundled.
 
+**Books library.** The library shows titles and authors, has sorting and optional cover grids, and offers a long-press details page with confirmed deletion. Settings use paginated choice menus.
+
 **Dashboard customization.** Add your own Dashboard rows using the optional `linux/dashboard-lines.sh` script. The example is included, and the script stays on the drive across updates.
 
 **Install for the first time**
