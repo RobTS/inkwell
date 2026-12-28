@@ -23,6 +23,9 @@ units = metric
 #server = http://192.168.1.10:8765
 #token = paste-the-token-here
 
+# Lines of your own, worked out on the Kindle: copy dashboard-lines.sh.example
+# to dashboard-lines.sh next to this file. It needs no setting here.
+
 # How often everything is fetched again while the Kindle is awake, in minutes.
 refresh_minutes = 15
 

@@ -543,7 +543,8 @@ static void draw_events(int x0, int x1, int y0, int y1) {
 /* Your server's lines: two columns when there is room, one when not. */
 static int server_cols(int x0, int x1) { return x1 - x0 > 800 ? 2 : 1; }
 static int server_height(int x0, int x1, int asleep) {
-    if (!has_server) return 0;
+    /* Lines from linux/dashboard-lines.sh show without a server. */
+    if (!has_server && !D.nlines) return 0;
     int nc = server_cols(x0, x1);
     int h = 70 + (D.nlines ? (D.nlines + nc - 1) / nc * 48 : 48);
     if (!asleep && D.nbtn) h += 20 + (D.nbtn + 1) / 2 * 108;

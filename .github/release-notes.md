@@ -2,9 +2,11 @@ The zip holds two folders, `linux` and `documents`. It needs about 1.5 GB of fre
 
 **Sleep screen updates.** Settings can choose the night sky, Dashboard, or an owner-supplied script that draws images. The PW4 edition also adds optional RTC-based refresh while suspended, off by default. Wi-Fi shutdown and startup polls more frequently on PW4 while retaining the existing timeouts. These features are available in beta; hardware validation of the final image is pending.
 
-**Reading and reliability updates.** Books adds global reading defaults, optional font and dictionary downloads including nine e-ink Core font families, configurable dictionary lookup card text size and font, long-press lookup within dictionary entries, and a keyboard typing fix. Faster DHCP polling improves reconnects. The image now bundles base-package upgrades needed by the current Alpine index, and shutdown retries releasing the image before rebooting.
+**Reading and reliability updates.** Books adds global reading defaults, optional font and dictionary downloads including nine e-ink Core font families, configurable dictionary lookup card text size and font, long-press lookup within dictionary entries, and a keyboard typing fix. Faster DHCP polling improves reconnects. Older PW4 firmware such as 5.12.4 gets fallback Wi-Fi driver commands for boot and suspend/resume. The image now bundles base-package upgrades needed by the current Alpine index, and shutdown retries releasing the image before rebooting.
 
 **Optional app catalogs (beta).** Settings has an Apps screen to review, install, update and remove compatible apps. The official catalog now offers Touchpad USB 3 and the Verso Inkwell fork (now recognizes Books font folders) on PW4 in either edition. You can also add your own catalogs explicitly. Apps run as root; the screen shows their source and requested permissions before installation. Quill and the games remain bundled.
+
+**Dashboard customization.** Add your own Dashboard rows using the optional `linux/dashboard-lines.sh` script. The example is included, and the script stays on the drive across updates.
 
 **Install for the first time**
 

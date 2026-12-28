@@ -17,6 +17,10 @@ exec >>/var/log/own.log 2>&1
 [ -r /proc/device-tree/compatible ] && tr '\0' ' ' < /proc/device-tree/compatible | grep -q imx6sll || exit 0
 wifim_START_CMD_wifi= wifim_STOP_CMD=
 eval "$(grep -E '^(wifim_START_CMD_wifi|wifim_STOP_CMD)=' /proc/1/root/etc/sysconfig/platform_variables 2>/dev/null)"
+# Older PW4 firmware (5.12.4, say) has no platform_variables. Its wifim job
+# hardcodes the same commands that 5.18.1 lists there.
+: "${wifim_START_CMD_wifi:=modprobe bcmdhd iface_name=wlan0 firmware_path=/opt/brcm_4343w/wifi/firmware/fw_bcmdhd_sr.bin nvram_path=/opt/brcm_4343w/wifi/nvram/nvram_wfo.txt}"
+: "${wifim_STOP_CMD:=modprobe -r bcmdhd}"
 
 # Serialize boot/resume with the next suspend, even though up runs in the
 # background. /run is tmpfs, so a reboot never retains this lock.

@@ -81,6 +81,15 @@ up
 wpa_cli -p $W/run/wpa_supplicant -i wlan0 disconnect" ] || fail "up did not reload the driver and keep Wi-Fi off"
 rm "$W/calls" "$W/us/wifi.off"
 
+# PW4 firmware without platform_variables: the driver still goes and comes back.
+mv "$W/pv" "$W/pv.off"
+sh "$W/wlan" down || fail "down failed without platform_variables"
+up
+[ "$(cat "$W/calls")" = "kindle modprobe -r bcmdhd
+kindle modprobe bcmdhd iface_name=wlan0 firmware_path=/opt/brcm_4343w/wifi/firmware/fw_bcmdhd_sr.bin nvram_path=/opt/brcm_4343w/wifi/nvram/nvram_wfo.txt" ] || fail "wrong driver commands without platform_variables"
+mv "$W/pv.off" "$W/pv"
+rm "$W/calls"
+
 # PW3: the helper must leave the network alone, including the daemons.
 wpa=$(cat "$W/run/wpa_supplicant.pid")
 dhcp=$(cat "$W/run/udhcpc.wlan0.pid")

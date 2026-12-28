@@ -1,0 +1,20 @@
+#!/bin/sh
+# Lines of your own for the Dashboard. Copy this to dashboard-lines.sh in
+# the linux folder on the Kindle's drive. It stays there through updates
+# over Wi-Fi.
+#
+# dashboard-fetch runs it with sh each time it fetches, as root, for up to
+# 30 seconds. Each line it prints is one row, with fields split by tabs:
+#
+#   srvtitle<TAB>the section's title
+#   line<TAB>label<TAB>value
+#
+# Other output is ignored. The Dashboard shows the rows after your server's
+# lines, or on their own when dashboard.conf has no server. If the script
+# exits with an error, its last line on stderr shows at the bottom of the
+# page. Python 3 and curl are installed, so it can call either.
+
+printf 'srvtitle\tThis Kindle\n'
+printf 'line\tUp\t%s\n' "$(uptime | sed 's/.*up *//; s/, *[0-9]* user.*//')"
+printf 'line\tFree on drive\t%s\n' "$(df -h /mnt/us | awk 'NR == 2 { print $4 }')"
+printf 'line\tBooks\t%s\n' "$(find /mnt/us/documents -type f \( -name '*.epub' -o -name '*.pdf' -o -name '*.mobi' \) 2>/dev/null | wc -l)"
