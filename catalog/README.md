@@ -6,6 +6,7 @@ The catalog is included by default from beta.8. Open Settings → Apps on a supp
 
 | App | Supported devices |
 | --- | --- |
+| [RSS](rss/README.md) | Paperwhite 3 |
 | [Touchpad USB](touchpad-usb/README.md) | Paperwhite 4 |
 | [Verso](verso/README.md) | Paperwhite 4 |
 
