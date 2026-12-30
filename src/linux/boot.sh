@@ -179,10 +179,15 @@ for m in dev dev/pts proc sys; do mounted "$R/$m" || mount -o bind "/$m" "$R/$m"
 mkdir -p $R/mnt/us
 mounted $R/mnt/us || mount -o bind /mnt/base-us $R/mnt/us
 
-# Amazon's early_progress animator starts on display_ready and keeps drawing
-# the pre-boot spinner over /dev/fb0 for as long as dbus waits. Stop it before
-# the splash so it cannot paint over Inkwell. The job is absent on some boards.
-stop early_progress 2>/dev/null || true
+BOARD=pw3
+[ $PW4 = 1 ] && BOARD=pw4
+if [ $PW4 = 0 ] && [ -r /sys/class/graphics/fb0/virtual_size ] && grep -q '^768,' /sys/class/graphics/fb0/virtual_size; then BOARD=pw2; fi
+
+# On the PW2, Amazon's early_progress animator starts on display_ready and
+# keeps drawing the pre-boot spinner over /dev/fb0 for as long as dbus waits.
+# Stop it before the splash so it cannot paint over Inkwell. Leave the other
+# boards' boot path untouched.
+if [ "$BOARD" = pw2 ]; then stop early_progress 2>/dev/null || true; fi
 
 # What differs between Kindles. The PW3 (kernel 3.0) shows the userstore over
 # USB with g_file_storage and has an Atheros Wi-Fi chip. The PW4 (kernel 4.1)
@@ -210,9 +215,6 @@ if [ $PW4 = 1 ]; then
     : "${BOARD_ID_PRODUCT:=0x0324}"
 fi
 USB_DRIVE=$(lsmod | awk '$1 == "g_file_storage" || $1 == "g_mass_storage" {print $1; exit}')
-BOARD=pw3
-[ $PW4 = 1 ] && BOARD=pw4
-if [ $PW4 = 0 ] && [ -r /sys/class/graphics/fb0/virtual_size ] && grep -q '^768,' /sys/class/graphics/fb0/virtual_size; then BOARD=pw2; fi
 echo "board: $BOARD, usb drive ${USB_DRIVE:-none}"
 usb_drive() {
     if [ "$USB_DRIVE" = g_mass_storage ] || [ $PW4 = 1 ]; then
@@ -247,6 +249,7 @@ pressed=$?
 wait $drivers
 if [ $pressed -eq 1 ]; then
     echo "power pressed, booting stock this time"
+    [ "$BOARD" = pw2 ] && { start early_progress 2>/dev/null || true; }
     rmmod g_ether
     usb_drive
     rearm

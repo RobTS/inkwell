@@ -158,7 +158,7 @@ static int refresh_errors;
  * PW3/PW4, then scaled down in refresh(). */
 static u8 canvas[1072 * 1448];
 
-static void scale_base_to_panel(int x, int y, int w, int h) {
+static void scale_base_to_panel(int x, int y, int w, int h, int mono) {
     for (int py = y; py < y + h; py++) {
         int sy0 = (int)(((long)py * 4 + 1) * H / ((long)phys_h * 4));
         int sy1 = (int)(((long)py * 4 + 3) * H / ((long)phys_h * 4));
@@ -177,7 +177,8 @@ static void scale_base_to_panel(int x, int y, int w, int h) {
             if (sx1 < 0) sx1 = 0;
             if (sx1 >= W) sx1 = W - 1;
             unsigned sum = r0[sx0] + r0[sx1] + r1[sx0] + r1[sx1];
-            dst[px] = (u8)((sum + 2) >> 2);
+            unsigned v = (sum + 2) >> 2;
+            dst[px] = (u8)(mono ? (v < 0x80 ? 0x00 : 0xFF) : v);
         }
     }
 }
@@ -205,7 +206,7 @@ static void refresh(int x, int y, int w, int h, int wf, int full, int wait) {
         if (px2 > phys_w) px2 = phys_w;
         pw = px2 - px; ph = py2 - py;
         if (pw <= 0 || ph <= 0) return;
-        scale_base_to_panel(px, py, pw, ph);
+        scale_base_to_panel(px, py, pw, ph, wf == WF_A2);
     }
     if (board_pw4()) {
         struct mxcfb_update_data_pw4 u;

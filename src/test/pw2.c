@@ -84,6 +84,29 @@ int main(void) {
     refresh(500, 680, 1, 1, WF_A2, 0, 0);
     check(sent(352, 480, 8, 2), "a single virtual pixel maps to an 8-pixel-aligned update");
 
+    /* A2 writes only black and white, so its scaled panel region must too. */
+    memset(canvas, 0x80, (size_t)VW * VH);
+    for (int y = 680; y < 768; y++)
+        for (int x = 500; x < 572; x++)
+            canvas[y * PITCH + x] = ((x + y) & 1) ? BLACK : WHITE;
+    refresh(500, 680, 72, 88, WF_A2, 0, 0);
+    check(sent(352, 480, 56, 64), "an A2 block maps and aligns on the panel");
+    int mono = 1;
+    for (int py = 480; py < 544; py++)
+        for (int px = 352; px < 408; px++) {
+            unsigned char v = panel[py * PP + px];
+            if (v != BLACK && v != WHITE) mono = 0;
+        }
+    check(mono, "A2 scaled updates contain only black and white");
+
+    /* The last visible column aligns to 752 and clamps its right edge to 758. */
+    memset(canvas, WHITE, (size_t)VW * VH);
+    for (int y = 0; y < 2; y++) memset(canvas + y * PITCH + VW - 2, BLACK, 2);
+    refresh(VW - 1, 0, 1, 1, WF_GC16, 0, 0);
+    check(sent(752, 0, 6, 1), "right-edge updates align left and clamp to the 758-pixel panel");
+    check(region.left % 8 == 0 && region.left + region.width == PW, "the right strip ends at the visible panel edge");
+    check(panel[0 * PP + PW - 1] == BLACK, "the last visible panel column receives the right-edge content");
+
     event e = touched(379, 512);
     check(e.x == 536 && e.y == 724, "a physical touch maps to the virtual canvas pixel");
     e = touched(0, 0);

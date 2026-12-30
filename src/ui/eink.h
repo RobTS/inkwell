@@ -203,8 +203,10 @@ static void canvas_copy(int x, int y, int w, int h) {
 
 /* Scales an upright base-canvas rectangle onto the physical panel. Only the
  * PW2 needs this; each panel pixel averages 2x2 samples from the canvas,
- * preserving the physical size of the 300 ppi layout on the 212 ppi panel. */
-static void scale_base_to_panel(int x, int y, int w, int h) {
+ * preserving the physical size of the 300 ppi layout on the 212 ppi panel.
+ * The A2 waveform only writes black and white, so mono updates threshold the
+ * average instead of leaving intermediate greys. */
+static void scale_base_to_panel(int x, int y, int w, int h, int mono) {
     if (!base_fb || !panel_fb || (base_w == phys_w && base_h == phys_h)) return;
     for (int py = y; py < y + h; py++) {
         int sy0 = (int)(((long)py * 4 + 1) * base_h / ((long)phys_h * 4));
@@ -224,7 +226,8 @@ static void scale_base_to_panel(int x, int y, int w, int h) {
             if (sx1 < 0) sx1 = 0;
             if (sx1 >= base_w) sx1 = base_w - 1;
             unsigned sum = r0[sx0] + r0[sx1] + r1[sx0] + r1[sx1];
-            dst[px] = (unsigned char)((sum + 2) >> 2);
+            unsigned v = (sum + 2) >> 2;
+            dst[px] = (unsigned char)(mono ? (v < 0x80 ? BLACK : WHITE) : v);
         }
     }
 }
@@ -453,7 +456,7 @@ static void refresh(int x, int y, int w, int h, int wf, int full, int wait) {
             if (cx1 > cx0 && cy1 > cy0) canvas_copy(cx0, cy0, cx1 - cx0, cy1 - cy0);
         } else canvas_copy(bx, by, bw, bh);
     }
-    if (scaled) scale_base_to_panel(px, py, pw, ph);
+    if (scaled) scale_base_to_panel(px, py, pw, ph, wf == WF_A2);
     refresh_log(why, px, py, pw, ph, wf, full);
     unsigned mk = send_update(px, py, pw, ph, wf, full);
     if (mk) { last_mk = mk; last_mk_ms = mono_ms(); }
