@@ -81,6 +81,15 @@ static int fbfd = -1, W, H, PITCH;
 static unsigned char *fb;
 static unsigned marker;
 
+/* The physical panel and the upright base canvas the UI draws on. On the
+ * PW3/PW4 they are the same pixels. The PW2 panel is 758x1024 at 212 ppi, so
+ * the UI keeps the 1072x1448 layout used on the 300 ppi boards in a virtual
+ * canvas and refresh() scales it down to the panel. Physical coordinates are
+ * used only by the EPDC ioctl and the touch panel. */
+static unsigned char *panel_fb, *base_fb;
+static int panel_pitch, base_pitch;
+static int phys_w, phys_h, base_w, base_h;
+
 static void wait_last_update(void);
 static int fb_open(void) {
     struct fb_var_screeninfo v;
@@ -100,10 +109,23 @@ static int fb_open(void) {
         if (ioctl(fbfd, FBIOGET_VSCREENINFO, &v) || ioctl(fbfd, FBIOGET_FSCREENINFO, &f)) return -1;
     }
     if (v.bits_per_pixel != 8) { fprintf(stderr, "expected 8 bpp, got %u\n", v.bits_per_pixel); return -1; }
-    W = v.xres; H = v.yres; PITCH = f.line_length;
+    /* The PW2 has no device tree either; its 758x1024 panel tells it apart. */
+    if (!board_pw4() && v.yres == 1024 && v.xres >= 758 && v.xres <= 768) board_is_pw2 = 1;
+    phys_w = v.xres; phys_h = v.yres; panel_pitch = f.line_length;
     unsigned char *m = mmap(0, f.smem_len, PROT_READ | PROT_WRITE, MAP_SHARED, fbfd, 0);
     if (m == MAP_FAILED) return -1;
-    fb = m + v.yoffset * PITCH;
+    panel_fb = m + v.yoffset * panel_pitch;
+    if (board_pw2()) {
+        base_w = 1072; base_h = 1448; base_pitch = base_w;
+        base_fb = malloc((size_t)base_w * base_h);
+        if (!base_fb) return -1;
+        memset(base_fb, WHITE, (size_t)base_w * base_h);
+        memset(m, WHITE, f.smem_len); /* the EPDC reads whole panel rows */
+        W = base_w; H = base_h; PITCH = base_pitch; fb = base_fb;
+    } else {
+        base_w = phys_w; base_h = phys_h; base_pitch = panel_pitch; base_fb = panel_fb;
+        W = phys_w; H = phys_h; PITCH = panel_pitch; fb = base_fb;
+    }
     /* leave the panel idle for whichever app draws next */
     static int hooked;
     if (!hooked) { hooked = 1; atexit(wait_last_update); }
@@ -115,56 +137,96 @@ static int fb_open(void) {
 /* For a Kindle held sideways (Books' Orientation). Once screen_turn() has
  * turned the screen, fb, W, H and PITCH are a canvas (turned_fb) with the
  * width and height swapped, so the app draws as usual. refresh() copies
- * what it refreshes onto the panel a quarter turn round, and touches are
- * turned into the canvas. TURNED_RIGHT is a Kindle turned clockwise: the
- * panel's left edge is the top of the canvas. The panel's own rotation
- * stays as fb_open set it. The Dashboard turns its page its own way. */
+ * what it refreshes onto the upright base canvas a quarter turn round, and
+ * touches are turned into the canvas. TURNED_RIGHT is a Kindle turned
+ * clockwise: the panel's left edge is the top of the canvas. The panel's own
+ * rotation stays as fb_open set it. The Dashboard turns its page its own way. */
 enum { UPRIGHT, TURNED_RIGHT, TURNED_LEFT };
 static int screen_turned;
-static unsigned char *panel_fb, *turned_fb;
-static int panel_pitch;
-static int panel_w(void) { return screen_turned ? H : W; }
-static int panel_h(void) { return screen_turned ? W : H; }
+static unsigned char *turned_fb;
 
-/* Where panel pixel (x, y) is in the canvas. */
-static void panel_to_canvas(int *x, int *y) {
-    int px = *x, py = *y;
-    if (screen_turned == TURNED_RIGHT) { *x = panel_h() - 1 - py; *y = px; }
-    if (screen_turned == TURNED_LEFT) { *x = py; *y = panel_w() - 1 - px; }
+/* Host tests and code that sets W/H/fb by hand bypass fb_open, so take the
+ * geometry as it stands before the first turn or refresh. */
+static void ensure_base_geometry(void) {
+    if (base_w) return;
+    base_w = W; base_h = H; base_pitch = PITCH; base_fb = fb;
+    if (!phys_w) { phys_w = W; phys_h = H; }
+    if (!panel_pitch) panel_pitch = PITCH;
+    if (!panel_fb) panel_fb = fb;
 }
+static int panel_w(void) { ensure_base_geometry(); return phys_w; }
+static int panel_h(void) { ensure_base_geometry(); return phys_h; }
 
-/* Where canvas pixel (x, y) is on the panel. */
-static void canvas_to_panel(int *x, int *y) {
-    int cx = *x, cy = *y;
-    if (screen_turned == TURNED_RIGHT) { *x = cy; *y = panel_h() - 1 - cx; }
-    if (screen_turned == TURNED_LEFT) { *x = panel_w() - 1 - cy; *y = cx; }
+/* Where an upright physical panel point is in the current canvas. */
+static void panel_to_canvas(int *x, int *y) {
+    ensure_base_geometry();
+    int px = *x, py = *y;
+    int vx = phys_w == base_w ? px : (int)(((long)px * 2 + 1) * base_w / ((long)phys_w * 2));
+    int vy = phys_h == base_h ? py : (int)(((long)py * 2 + 1) * base_h / ((long)phys_h * 2));
+    if (vx < 0) vx = 0;
+    if (vx >= base_w) vx = base_w - 1;
+    if (vy < 0) vy = 0;
+    if (vy >= base_h) vy = base_h - 1;
+    if (screen_turned == TURNED_RIGHT) { *x = base_h - 1 - vy; *y = vx; }
+    else if (screen_turned == TURNED_LEFT) { *x = vy; *y = base_w - 1 - vx; }
+    else { *x = vx; *y = vy; }
 }
 
 /* Turns the screen. The canvas keeps what was drawn in it before, so the
  * app draws the whole screen again after turning. */
 static void screen_turn(int turn) {
-    int pw = panel_w(), ph = panel_h();
-    if (!screen_turned) { panel_fb = fb; panel_pitch = PITCH; }
+    ensure_base_geometry();
     if (turn != UPRIGHT && !turned_fb) {
-        turned_fb = malloc((size_t)pw * ph);
-        if (turned_fb) memset(turned_fb, WHITE, (size_t)pw * ph);
+        turned_fb = malloc((size_t)base_w * base_h);
+        if (turned_fb) memset(turned_fb, WHITE, (size_t)base_w * base_h);
         else turn = UPRIGHT;
     }
     screen_turned = turn;
-    fb = turn ? turned_fb : panel_fb;
-    W = turn ? ph : pw;
-    H = turn ? pw : ph;
-    PITCH = turn ? W : panel_pitch;
+    fb = turn ? turned_fb : base_fb;
+    W = turn ? base_h : base_w;
+    H = turn ? base_w : base_h;
+    PITCH = turn ? W : base_pitch;
 }
 
-/* Copies a rectangle of the panel from the canvas. */
+/* Copies a rectangle of the upright base canvas out of the turned canvas.
+ * The rectangle is in upright base coordinates. */
 static void canvas_copy(int x, int y, int w, int h) {
-    for (int py = y; py < y + h; py++)
-        for (int px = x; px < x + w; px++) {
-            int cx = px, cy = py;
-            panel_to_canvas(&cx, &cy);
-            panel_fb[py * panel_pitch + px] = turned_fb[cy * PITCH + cx];
+    if (!screen_turned || !turned_fb || !base_fb) return;
+    for (int vy = y; vy < y + h; vy++)
+        for (int vx = x; vx < x + w; vx++) {
+            int cx, cy;
+            if (screen_turned == TURNED_RIGHT) { cx = base_h - 1 - vy; cy = vx; }
+            else { cx = vy; cy = base_w - 1 - vx; }
+            base_fb[vy * base_pitch + vx] = turned_fb[cy * PITCH + cx];
         }
+}
+
+/* Scales an upright base-canvas rectangle onto the physical panel. Only the
+ * PW2 needs this; each panel pixel averages 2x2 samples from the canvas,
+ * preserving the physical size of the 300 ppi layout on the 212 ppi panel. */
+static void scale_base_to_panel(int x, int y, int w, int h) {
+    if (!base_fb || !panel_fb || (base_w == phys_w && base_h == phys_h)) return;
+    for (int py = y; py < y + h; py++) {
+        int sy0 = (int)(((long)py * 4 + 1) * base_h / ((long)phys_h * 4));
+        int sy1 = (int)(((long)py * 4 + 3) * base_h / ((long)phys_h * 4));
+        if (sy0 < 0) sy0 = 0;
+        if (sy0 >= base_h) sy0 = base_h - 1;
+        if (sy1 < 0) sy1 = 0;
+        if (sy1 >= base_h) sy1 = base_h - 1;
+        const unsigned char *r0 = base_fb + sy0 * base_pitch;
+        const unsigned char *r1 = base_fb + sy1 * base_pitch;
+        unsigned char *dst = panel_fb + py * panel_pitch;
+        for (int px = x; px < x + w; px++) {
+            int sx0 = (int)(((long)px * 4 + 1) * base_w / ((long)phys_w * 4));
+            int sx1 = (int)(((long)px * 4 + 3) * base_w / ((long)phys_w * 4));
+            if (sx0 < 0) sx0 = 0;
+            if (sx0 >= base_w) sx0 = base_w - 1;
+            if (sx1 < 0) sx1 = 0;
+            if (sx1 >= base_w) sx1 = base_w - 1;
+            unsigned sum = r0[sx0] + r0[sx1] + r1[sx0] + r1[sx1];
+            dst[px] = (unsigned char)((sum + 2) >> 2);
+        }
+    }
 }
 
 /* The app's name, for the log (own.log collects every app's stderr). */
@@ -332,29 +394,41 @@ static int first_page_pending = 1;
 static float pages_since_flash;
 static int legacy_pages_since_flash;
 static void refresh(int x, int y, int w, int h, int wf, int full, int wait) {
+    ensure_base_geometry();
     if (x < 0) { w += x; x = 0; }
     if (y < 0) { h += y; y = 0; }
     if (x + w > W) w = W - x;
     if (y + h > H) h = H - y;
     if (w <= 0 || h <= 0) return;
-    if (screen_turned) { /* from here on, the rectangle is on the panel */
-        int x1 = x + w - 1, y1 = y + h - 1;
-        canvas_to_panel(&x, &y);
-        canvas_to_panel(&x1, &y1);
-        if (x1 < x) { int t = x; x = x1; x1 = t; }
-        if (y1 < y) { int t = y; y = y1; y1 = t; }
-        w = x1 - x + 1;
-        h = y1 - y + 1;
+    /* Map the drawing canvas to the upright base canvas, then to the panel. */
+    int bx = x, by = y, bw = w, bh = h;
+    if (screen_turned == TURNED_RIGHT) { bx = y; by = base_h - (x + w); bw = h; bh = w; }
+    else if (screen_turned == TURNED_LEFT) { bx = base_w - (y + h); by = x; bw = h; bh = w; }
+    int px = (int)((long)bx * phys_w / base_w);
+    int py = (int)((long)by * phys_h / base_h);
+    int px2 = (int)(((long)(bx + bw) * phys_w + base_w - 1) / base_w);
+    int py2 = (int)(((long)(by + bh) * phys_h + base_h - 1) / base_h);
+    if (px < 0) px = 0;
+    if (py < 0) py = 0;
+    if (px2 > phys_w) px2 = phys_w;
+    if (py2 > phys_h) py2 = phys_h;
+    /* The PW2's EPDC takes 8-pixel aligned horizontal updates. */
+    if (board_pw2()) {
+        px &= ~7;
+        px2 = (px2 + 7) & ~7;
+        if (px2 > phys_w) px2 = phys_w;
     }
-    int big = w * h >= W * H / 2, first = first_page_pending && big;
+    int pw = px2 - px, ph = py2 - py;
+    if (pw <= 0 || ph <= 0) return;
+    int big = (long)pw * ph >= (long)phys_w * phys_h / 2, first = first_page_pending && big;
     if (first) first_page_pending = 0;
     const char *why = full ? "full" : "partial"; /* for refresh_log */
     if (advanced_display()) {
-        if (!full && !first) pages_since_flash += (float)w * h / (W * H);
+        if (!full && !first) pages_since_flash += (float)pw * ph / ((float)phys_w * phys_h);
         if (full || first || (big && (wf == WF_GC16 || wf == WF_GL16) && pages_since_flash >= flash_every())) {
             if (!full) {
                 why = first ? "first-page" : "periodic";
-                x = y = 0; w = panel_w(); h = panel_h(); wf = WF_GC16; full = 1;
+                px = py = 0; pw = phys_w; ph = phys_h; wf = WF_GC16; full = 1;
             }
             pages_since_flash = 0;
         }
@@ -366,13 +440,26 @@ static void refresh(int x, int y, int w, int h, int wf, int full, int wait) {
     /* a big update straight after another (a press, a toast) waits for it,
      * so the two can't collide; 1 s covers the slowest waveform */
     if (big && board_pw4() && last_mk && mono_ms() - last_mk_ms < 1000) wait_last_update();
-    if (screen_turned) canvas_copy(x, y, w, h); /* after the wait, for the same reason */
-    refresh_log(why, x, y, w, h, wf, full);
-    unsigned mk = send_update(x, y, w, h, wf, full);
+    int scaled = base_w != phys_w || base_h != phys_h;
+    if (screen_turned) { /* after the wait, for the same reason */
+        if (scaled) {
+            int cx0 = (int)((long)px * base_w / phys_w), cy0 = (int)((long)py * base_h / phys_h);
+            int cx1 = (int)(((long)(px + pw) * base_w + phys_w - 1) / phys_w);
+            int cy1 = (int)(((long)(py + ph) * base_h + phys_h - 1) / phys_h);
+            if (cx0 < 0) cx0 = 0;
+            if (cy0 < 0) cy0 = 0;
+            if (cx1 > base_w) cx1 = base_w;
+            if (cy1 > base_h) cy1 = base_h;
+            if (cx1 > cx0 && cy1 > cy0) canvas_copy(cx0, cy0, cx1 - cx0, cy1 - cy0);
+        } else canvas_copy(bx, by, bw, bh);
+    }
+    if (scaled) scale_base_to_panel(px, py, pw, ph);
+    refresh_log(why, px, py, pw, ph, wf, full);
+    unsigned mk = send_update(px, py, pw, ph, wf, full);
     if (mk) { last_mk = mk; last_mk_ms = mono_ms(); }
     if (!mk) {
         /* refused even after retrying: one last try as a plain full update */
-        if (verify) send_update(0, 0, panel_w(), panel_h(), WF_GC16, 1);
+        if (verify) send_update(0, 0, phys_w, phys_h, WF_GC16, 1);
         return;
     }
     if (wait || verify) {
@@ -380,7 +467,7 @@ static void refresh(int x, int y, int w, int h, int wf, int full, int wait) {
         last_mk = 0; /* waited for below, so nothing is left in flight */
         if (ioctl(fbfd, MXCFB_WAIT_FOR_UPDATE_COMPLETE, m) < 0 && errno == ETIMEDOUT) {
             fprintf(stderr, "%s: screen update %u never finished%s\n", app_name(), mk, verify ? ", redrawing with a flash" : "");
-            if (verify) send_update(0, 0, panel_w(), panel_h(), WF_GC16, 1);
+            if (verify) send_update(0, 0, phys_w, phys_h, WF_GC16, 1);
         }
     }
 }

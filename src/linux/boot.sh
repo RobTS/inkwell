@@ -205,7 +205,10 @@ if [ $PW4 = 1 ]; then
     : "${BOARD_ID_PRODUCT:=0x0324}"
 fi
 USB_DRIVE=$(lsmod | awk '$1 == "g_file_storage" || $1 == "g_mass_storage" {print $1; exit}')
-echo "board: $([ $PW4 = 1 ] && echo pw4 || echo pw3), usb drive ${USB_DRIVE:-none}"
+BOARD=pw3
+[ $PW4 = 1 ] && BOARD=pw4
+if [ $PW4 = 0 ] && [ -r /sys/class/graphics/fb0/virtual_size ] && grep -q '^768,' /sys/class/graphics/fb0/virtual_size; then BOARD=pw2; fi
+echo "board: $BOARD, usb drive ${USB_DRIVE:-none}"
 usb_drive() {
     if [ "$USB_DRIVE" = g_mass_storage ] || [ $PW4 = 1 ]; then
         if [ "$BOARD_STALL" = 0 ]; then

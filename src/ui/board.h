@@ -9,7 +9,10 @@
 #include <string.h>
 #include <unistd.h>
 
-/* The PW3 kernel has no device tree. The PW4 says "amzn,imx6sll-rex". */
+/* The PW3 and PW2 kernels have no device tree. The PW4 says
+ * "amzn,imx6sll-rex". The PW2 is told apart from the PW3 by its 758x1024
+ * panel: Linux reports the virtual framebuffer as 768x4096 for the 768-byte
+ * stride. */
 static int board_is_pw4 = -1;
 static int board_pw4(void) {
     if (board_is_pw4 >= 0) return board_is_pw4;
@@ -25,6 +28,20 @@ static int board_pw4(void) {
     }
     return board_is_pw4;
 }
+static int board_is_pw2 = -1;
+static int board_pw2(void) {
+    if (board_is_pw2 >= 0) return board_is_pw2;
+    board_is_pw2 = 0;
+    if (!board_pw4()) {
+        FILE *f = fopen("/sys/class/graphics/fb0/virtual_size", "r");
+        int w = 0, h = 0;
+        if (f) {
+            if (fscanf(f, "%d,%d", &w, &h) == 2 && w == 768 && h >= 1024) board_is_pw2 = 1;
+            fclose(f);
+        }
+    }
+    return board_is_pw2;
+}
 /* The PW4 edition enables features validated on that board. The marker belongs
  * to the image, so selecting a release never changes user configuration. */
 static int pw4_release = -1;
@@ -39,7 +56,9 @@ static int advanced_display(void) { return pw4_edition(); }
 #endif
 static int power_save(void) { return pw4_edition() && access(POWER_SAVE_FLAG, F_OK) == 0; }
 
-static const char *board_name(void) { return board_pw4() ? "Kindle Paperwhite 4" : "Kindle Paperwhite 3"; }
+static const char *board_name(void) {
+    return board_pw4() ? "Kindle Paperwhite 4" : board_pw2() ? "Kindle Paperwhite 2" : "Kindle Paperwhite 3";
+}
 static const char *board_cpu(void) { return board_pw4() ? "i.MX6 SoloLite Lite" : "i.MX6 SoloLite"; }
 
 /* The first directory that exists, so one image works on both. */

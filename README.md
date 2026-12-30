@@ -59,13 +59,13 @@ The home screen also has a clock, the date, the battery and a frontlight slider.
 
 ## Install
 
-You need a **Kindle Paperwhite 3** (the 7th generation, from 2015) or a **Kindle Paperwhite 4** (the 10th generation, from 2018) that is already jailbroken. [kindlemodding.org](https://kindlemodding.org) explains how to jailbreak it, for example with WinterBreak. The original Inkwell was built and tested on a Paperwhite 3 with firmware 5.16.2.1.1, and the port on a Paperwhite 4 with firmware 5.18.1. It needs about 1.5 GB of free space. Choose the release for your device below. Both editions use the same source tree and the common edition detects the model at boot. The PW4 edition checks its target at boot and returns to the stock UI if PW4 detection fails.
+You need a **Kindle Paperwhite 3** (the 7th generation, from 2015), a **Kindle Paperwhite 4** (the 10th generation, from 2018), or for the experimental PW2 port a **Kindle Paperwhite 2** (the 6th generation, from 2013) that is already jailbroken. [kindlemodding.org](https://kindlemodding.org) explains how to jailbreak it, for example with WinterBreak. The original Inkwell was built and tested on a Paperwhite 3 with firmware 5.16.2.1.1, and the port on a Paperwhite 4 with firmware 5.18.1. It needs about 1.5 GB of free space. Choose the release for your device below. Both editions use the same source tree and the common edition detects the model at boot. The PW4 edition checks its target at boot and returns to the stock UI if PW4 detection fails.
 
 | Device | Recommended release | Hardware coverage |
 | --- | --- | --- |
 | Paperwhite 3 (7th gen, 5.16.2.1.1) | [v1.6.0 common](https://github.com/pragyaangaur/inkwell/releases/tag/v1.6.0) or [v1.2.0](https://github.com/pragyaangaur/inkwell/releases/tag/v1.2.0) | v1.2.0 booted and tested from scratch; v1.6.0 hardware testing pending |
 | Paperwhite 4 (10th gen, 5.18.1, 5.16.10.0.1 and 5.12.4) | [v1.7.0 PW4](https://github.com/pragyaangaur/inkwell/releases/tag/v1.7.0) or v1.6.0 common | v1.7.0 and v1.9.0-beta.3 booted on 5.16.10.0.1; Books, Browser, Wi-Fi suspend/resume, stock UI and OTA to beta.5 tested ([report #48](https://github.com/pragyaangaur/inkwell/issues/48)); 5.12.4 Wi-Fi suspend/resume and restart tested on beta.9 with [the fallback scripts](https://github.com/pragyaangaur/inkwell/pull/58) |
-| Paperwhite 2 (6th gen) | Unsupported | [Scaling and startup issue #5](https://github.com/pragyaangaur/inkwell/issues/5) |
+| Paperwhite 2 (6th gen, 5.12.2.2) | Experimental common build | [Scaling and startup issue #5](https://github.com/pragyaangaur/inkwell/issues/5); 1072x1448 layout rendered in a virtual canvas and scaled to the 758x1024 panel, hardware testing pending |
 | Kindle Basic 4 (KT4) | Unsupported | [Display support request #7](https://github.com/pragyaangaur/inkwell/issues/7) |
 | Paperwhite 5 (11th gen) | Unsupported | [Framebuffer and stock recovery report #10](https://github.com/pragyaangaur/inkwell/issues/10) |
 
@@ -278,6 +278,10 @@ Quill's model runs in `inkllm`, a small program around llama.cpp that Quill talk
 | USB drive | `g_file_storage` | `g_mass_storage` with Amazon's product id |
 
 `src/ui/board.h` holds the frontlight, battery and model differences for the apps, and `src/ui/eink.h` and `src/kio.h` the screen and power button. `boot.sh` reads the Wi-Fi command and the USB product id from the firmware's own `/etc/sysconfig/platform_variables`, so it uses exactly what Amazon's boot uses. Older Paperwhite 4 firmware, such as 5.12.4, has no such file, so `boot.sh` and `wlan` fall back to the values that firmware's own scripts use. `boot.sh` also waits a few seconds for the touch panel, whose driver loads alongside Inkwell's boot on the Paperwhite 4.
+
+### The Paperwhite 2 port (experimental)
+
+The Paperwhite 2 uses the PW3's kernel, power and frontlight drivers, but has a 758x1024, 212 ppi panel with a 768-byte stride. `board_pw2()` detects it from the framebuffer geometry, and `eink.h` and `kio.h` keep the 1072x1448 UI layout in memory and scale each refreshed region onto the panel with a 2x2 average. Touch coordinates are mapped back to the virtual layout, and EPDC updates are aligned to 8-pixel horizontal boundaries as the PW2 driver expects. The common image contains this path alongside the PW3/PW4 one; hardware testing on a physical PW2 is still pending.
 
 ## Things learned on the way
 
