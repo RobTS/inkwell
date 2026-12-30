@@ -16,7 +16,9 @@ U=/mnt/us/linux
 S=$U/update
 # The repository that built this image, so a fork's builds update from the fork.
 REPO=$(cat /etc/own/release-repo 2>/dev/null || echo pragyaangaur/inkwell)
-RELEASES=https://api.github.com/repos/$REPO/releases
+# A long beta cycle can push the latest stable builds beyond GitHub's
+# default 30 releases. Request the full 100-item page.
+RELEASES="https://api.github.com/repos/$REPO/releases?per_page=100"
 # Beta also takes prereleases. The choice is on the drive, so it outlasts updates.
 BETA=$U/update-beta
 IMAGE_MB=1100 # alpine.img unpacks to 1 GB (SIZE in build-rootfs.sh)

@@ -6,7 +6,7 @@ The zip holds two folders, `linux` and `documents`. It needs about 1.5 GB of fre
 
 **Optional app catalogs (beta).** Settings has an Apps screen to review, install, update and remove compatible apps. The official catalog offers RSS on the PW3 common edition, and Touchpad USB 3 and the Verso Inkwell fork (now recognizes Books font folders) on PW4 in either edition. Optional Bluetooth keyboard pairing is available on PW4 firmware 5.12.4 (build 360278); the app refuses other firmware. App updates preserve runtime-created directories and skip busy mounts. You can also add your own catalogs explicitly. Apps run as root; the screen shows their source and requested permissions before installation. Quill and the games remain bundled.
 
-**Books library.** The library shows titles and authors, has sorting and optional cover grids, and offers a long-press details page with confirmed deletion. Search finds books by title, author and path, and optional shelves group books by folder. Settings use paginated choice menus.
+**Books library.** The library shows titles and authors, has sorting and optional cover grids, and offers a long-press details page with manual finished/unfinished status and confirmed deletion. Status keeps reading position, bookmarks and layout intact. Search finds books by title, author and path, and optional shelves group books by folder. Settings use paginated choice menus.
 
 **Input, arXiv and display.** Magnetic covers can sleep and wake PW3; connected Linux keyboards can type in the main text-entry apps, with cursor movement, selection, clipboard, undo and redo. arXiv adds trending papers, subject browsing and keyword search. An opt-in refresh log records display updates for ghosting diagnostics. Overlapping on-screen keyboard taps are handled in text entry, Notes and Quill; the PW4 edition avoids a flash after typing pauses. The combined image still needs physical testing.
 
@@ -24,6 +24,10 @@ The zip holds two folders, `linux` and `documents`. It needs about 1.5 GB of fre
 1. In Inkwell, open Settings and tap **Kindle UI once**, then connect the USB cable.
 2. Copy both folders to the drive and replace the files that are there. Do not replace `linux/timezone` if you changed it: the zip's copy says UTC. Your Wi-Fi networks, reading places, highlights and notes are not in the zip, so they stay.
 3. Eject the Kindle and restart it from its menu. It starts the new Inkwell.
+
+**Release validation**
+
+The v1.8.0 and v1.9.0 release candidates are feature-frozen for hardware testing. Report the exact edition, device model and stock firmware version. Check installation or OTA from a previous beta, Home and app launch, sleep/wake and Wi-Fi reconnect, Books status and retained user data, rollback, and returning to the stock Kindle UI. On PW4, test normal behavior before enabling optional power saving; Bluetooth is optional and limited to firmware 5.12.4 (build 360278). Use a backup of your own files before testing. Hibernation and Firefox remain separate experimental proposals.
 
 **Update over Wi-Fi**
 

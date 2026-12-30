@@ -199,6 +199,25 @@ sh "$W/inkwell-update" channel stable
 [ "$(sh "$W/inkwell-update" channel)" = stable ] && [ ! -f "$U/update-beta" ] || fail "the stable channel was not set"
 as 1.6.0 common; expect_check "current 1.6.0" "stable 1.6.0"
 as 1.6.0-beta.3 common; expect_check "available 1.6.0 1" "stable 1.6.0-beta.3"
+# Release candidates supersede betas on the opt-in channel. The stable
+# channel skips an RC, and both channels take its final version when released.
+releases <<'EOF'
+Inkwell 1.9.0-rc.1 — Paperwhite 4|v1.9.0-rc.1|0|1|1
+Inkwell 1.8.0-rc.1 — Common (PW3/PW4)|v1.8.0-rc.1|0|1|1
+Inkwell 1.8.0-beta.14 — Common (PW3/PW4)|v1.8.0-beta.14|0|1|1
+Inkwell 1.6.0 — Common (PW3/PW4)|v1.6.0|0|0|1
+EOF
+as 1.6.0 common; expect_check "current 1.6.0" "stable skips release candidate"
+sh "$W/inkwell-update" channel beta
+as 1.8.0-beta.14 common; expect_check "available 1.8.0-rc.1 1" "beta to same edition RC"
+as 1.9.0-beta.14 pw4; expect_check "available 1.9.0-rc.1 1" "PW4 beta to RC"
+releases <<'EOF'
+Inkwell 1.8.0 — Common (PW3/PW4)|v1.8.0|0|0|1
+Inkwell 1.8.0-rc.1 — Common (PW3/PW4)|v1.8.0-rc.1|0|1|1
+EOF
+as 1.8.0-rc.1 common; expect_check "available 1.8.0 1" "beta channel takes final stable"
+sh "$W/inkwell-update" channel stable
+expect_check "available 1.8.0 1" "stable channel takes final stable"
 main_releases
 
 # Releases come from the repository that built the image, or upstream.
@@ -207,9 +226,9 @@ repo_url() {
         grep -E '^(REPO|RELEASES)=' > "$W/repo.sh"
     (. "$W/repo.sh"; echo "$RELEASES")
 }
-[ "$(repo_url)" = https://api.github.com/repos/pragyaangaur/inkwell/releases ] || fail "the default repository is $(repo_url)"
+[ "$(repo_url)" = "https://api.github.com/repos/pragyaangaur/inkwell/releases?per_page=100" ] || fail "the default repository is $(repo_url)"
 echo jellydn/inkwell > "$W/etc/release-repo"
-[ "$(repo_url)" = https://api.github.com/repos/jellydn/inkwell/releases ] || fail "the image's repository is not used"
+[ "$(repo_url)" = "https://api.github.com/repos/jellydn/inkwell/releases?per_page=100" ] || fail "the image's repository is not used"
 rm "$W/etc/release-repo"
 
 # A good download is staged beside the running image, which stays as it was.

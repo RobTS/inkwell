@@ -1696,7 +1696,30 @@ static int supported(const char *name) {
     return 0;
 }
 
-typedef struct { char path[512]; book b; long added; } entry; /* added: the file's time */
+typedef struct { char path[512]; book b; long added; int finished; } entry; /* added: the file's time */
+
+/* A manual reading status is independent of the page and layout state, so
+ * even an unopened book can be marked finished without changing its defaults. */
+static int book_finished(const char *path) {
+    char p[600];
+    state_path(path, ".finished", p, sizeof p);
+    return access(p, F_OK) == 0;
+}
+
+static int set_finished(const char *path, int finished) {
+    char p[600];
+    state_path(path, ".finished", p, sizeof p);
+    if (!finished) {
+        if (unlink(p)) return errno == ENOENT ? 0 : -1;
+        sync();
+        return 0;
+    }
+    if (mkdir(STATE_DIR, 0755) && errno != EEXIST) return -1;
+    FILE *f = save_begin(p);
+    if (!f) return -1;
+    fputs("finished\n", f);
+    return save_end(f, p, 1);
+}
 static entry lib[400];
 static int nlib, reading_shown;
 
@@ -1719,6 +1742,7 @@ static void scan(const char *dir, int depth) {
             snprintf(e->path, sizeof e->path, "%s", p);
             e->added = (long)st.st_mtime;
             load_state(p, &e->b);
+            e->finished = book_finished(p);
             /* the book's own title over its file name, once it was read */
             char title[200], author[120];
             if (book_meta(p, title, sizeof title, author, sizeof author)) {
@@ -1754,7 +1778,8 @@ static void book_sub(const entry *e, char *out, int n) {
     const char *dot = strrchr(e->path, '.');
     char fmt[8] = "";
     for (int k = 0; dot && dot[k + 1] && k < 6; k++) fmt[k] = (char)toupper((unsigned char)dot[k + 1]), fmt[k + 1] = 0;
-    if (e->b.pages) snprintf(out, n, "%s  %d%%", fmt, (e->b.page + 1) * 100 / e->b.pages);
+    if (e->finished) snprintf(out, n, "%s  Finished", fmt);
+    else if (e->b.pages) snprintf(out, n, "%s  %d%%", fmt, (e->b.page + 1) * 100 / e->b.pages);
     else snprintf(out, n, "%s  new", fmt);
 }
 
@@ -1875,7 +1900,7 @@ static int delete_book(const char *path) {
     int inside = base && resolved && !strncmp(resolved, base, n) && resolved[n] == '/';
     free(base); free(resolved);
     if (!inside || unlink(path)) return -1;
-    static const char *const exts[] = {".txt", ".meta", ".notes", ".cover"};
+    static const char *const exts[] = {".txt", ".meta", ".notes", ".cover", ".finished"};
     char p[600];
     for (int i = 0; i < COUNT(exts); i++) {
         state_path(path, exts[i], p, sizeof p);
@@ -1884,14 +1909,15 @@ static int delete_book(const char *path) {
     return 0;
 }
 
-/* A book's details, with Open and Delete. Returns 1 to open the book, -1
+/* A book's details, with Open, reading status and Delete. Returns 1 to open the book, -1
  * when it was deleted, and 0 for Back. */
-static int book_details(const entry *e) {
+static int book_details(entry *e) {
     const char *dot = strrchr(e->path, '.');
     char fmt[8] = "";
     for (int k = 0; dot && dot[k + 1] && k < 6; k++) fmt[k] = (char)toupper((unsigned char)dot[k + 1]), fmt[k + 1] = 0;
     const rect open_b = {MARGIN, H - 150, (W - 2 * MARGIN - 30) / 2, 100};
     const rect del_b = {W - MARGIN - open_b.w, H - 150, open_b.w, 100};
+    const rect finished_b = {MARGIN, H - 280, W - 2 * MARGIN, 100};
     struct stat st;
     char size[32] = "", opened[48] = "Never", progress[48] = "Not started", where[300];
     if (!stat(e->path, &st)) snprintf(size, sizeof size, "%.1f MB", st.st_size / 1048576.0);
@@ -1917,6 +1943,9 @@ static int book_details(const entry *e) {
             text_fit(&f_ui, 30, rows[i][1], W - 2 * MARGIN - 220, fit, sizeof fit);
             text(&f_ui, 30, MARGIN + 220, y, fit, BLACK);
         }
+        text(&f_ui, 30, MARGIN, LIST_Y + 180 + COUNT(rows) * 80, "Status", 0x60);
+        text(&f_ui, 30, MARGIN + 220, LIST_Y + 180 + COUNT(rows) * 80, e->finished ? "Finished" : "Unfinished", BLACK);
+        pill(finished_b, e->finished ? "Mark unfinished" : "Mark finished", 0);
         pill(open_b, "Open", 1);
         pill(del_b, "Delete...", 0);
         flip_flash(); /* a whole new screen */
@@ -1926,6 +1955,11 @@ static int book_details(const entry *e) {
             if (ev.type != EV_TAP) continue;
             if (hit(back_btn, ev.x, ev.y)) return 0;
             if (hit(open_b, ev.x, ev.y)) return 1;
+            if (hit(finished_b, ev.x, ev.y)) {
+                if (set_finished(e->path, !e->finished)) { toast("Could not save reading status."); sleep(2); }
+                else e->finished = !e->finished;
+                break;
+            }
             if (!hit(del_b, ev.x, ev.y)) continue;
             char msg[600];
             /* the file, not the title: two books can share a title */
