@@ -6,13 +6,19 @@
 # and start commands from the firmware's platform_variables, as Amazon's
 # own wifim job does. The PW3 uses its original networking path.
 # wpa_supplicant saves joined networks back to linux/wifi.conf.
-# Usage: wlan up | down
+# "idle" is a down while the Kindle stays awake, from wifi-auto, and "need"
+# brings Wi-Fi back for something about to use it. "need" does nothing between
+# the sleep screen's down and up: a driver loaded then would be suspended.
+# Usage: wlan up | down | idle | need
 U=/mnt/us/linux
 WIFI=$U/wifi.conf
 WPA_PID=/run/wpa_supplicant.pid
 DHCP_PID=/run/udhcpc.wlan0.pid
-case "$1" in up | down) ;; *) echo "usage: wlan up|down" >&2; exit 2 ;; esac
+ASLEEP=/run/wlan.asleep
+case "$1" in up | down | idle | need) ;; *) echo "usage: wlan up|down|idle|need" >&2; exit 2 ;; esac
 exec >>/var/log/own.log 2>&1
+# The daemons started below must not hold an app's pipes or files open.
+exec 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&-
 
 [ -r /proc/device-tree/compatible ] && tr '\0' ' ' < /proc/device-tree/compatible | grep -q imx6sll || exit 0
 wifim_START_CMD_wifi= wifim_STOP_CMD=
@@ -33,6 +39,20 @@ while [ "$i" -lt 100 ]; do
     sleep 0.1
 done
 [ "$locked" = 1 ] || { echo "wlan $1: busy"; exit 1; }
+case "$1" in
+down) echo "$PPID" > "$ASLEEP" ;; # the app going to sleep
+up) rm -f "$ASLEEP" ;;
+idle | need)
+    # An app that died on the way to sleep never runs "up": it no longer counts.
+    if [ -f "$ASLEEP" ]; then
+        if kill -0 "$(cat "$ASLEEP")" 2>/dev/null; then rmdir "$LOCK"; exit 1; fi
+        rm -f "$ASLEEP"
+    fi
+    ;;
+esac
+# Recheck the idle decision while holding the same lock as the wake path.
+if [ "$1" = idle ] && ! wifi-auto can-idle; then rmdir "$LOCK"; exit 1; fi
+if [ "$1" = need ] && wait-online 0; then rmdir "$LOCK"; exit 0; fi
 
 # Validate a PID file before signalling any process. Keep a live daemon's
 # PID file if it fails to stop, and never unload a driver still in use.
@@ -71,6 +91,9 @@ down() {
 }
 
 up() {
+    # wifi-auto counts unused time from here. The time asleep is not unused
+    # time, or Wi-Fi would go off again moments after a wake.
+    cut -d. -f1 /proc/uptime > /run/wifi-auto.used
     if [ -n "$wifim_START_CMD_wifi" ] && ! lsmod | grep -q '^bcmdhd '; then
         kindle $wifim_START_CMD_wifi || return 1
         # wlan0 registers a moment after the module loads.
@@ -107,4 +130,4 @@ run_locked() {
     trap - EXIT
     return "$result"
 }
-if [ "$1" = up ]; then run_locked up & else run_locked down; fi
+case "$1" in up | need) run_locked up & ;; *) run_locked down ;; esac

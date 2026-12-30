@@ -1,0 +1,5 @@
+#!/bin/sh
+# curl, with Wi-Fi turned back on first if wifi-auto had turned it off. Every
+# app's downloads come through here, since this folder is first in PATH.
+wifi-auto need </dev/null >/dev/null 2>&1 || : # stdin may hold a password for curl
+exec /usr/bin/curl "$@"

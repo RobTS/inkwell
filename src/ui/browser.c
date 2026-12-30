@@ -26,6 +26,7 @@ static int fetch(const char *url) {
         close(p[0]);
         int null = open("/dev/null", O_WRONLY);
         dup2(null, 2);
+        for (int fd = 3; fd < 256; fd++) close(fd); /* curl may start Wi-Fi, whose daemons would keep the pipe open */
         execlp("curl", "curl", "-sL", "--compressed", "--max-time", "25", "--max-filesize", "3000000", "-A", UA,
                "-o", PAGE_FILE, "-w", "%{url_effective}\n%{content_type}\n%{http_code}", url, (char *)0);
         _exit(127);

@@ -252,7 +252,7 @@ static void edit_note(const char *file) {
     flip();
     /* stale: changed, and not drawn yet. dirty: drawn, but only in black and
      * white, in the rows from band0 to band1. */
-    int stale = 0, dirty = 0, unsaved = 0, band0 = MAXROWS, band1 = -1;
+    int stale = 0, dirty = 0, unsaved = 0, failed = 0, band0 = MAXROWS, band1 = -1;
     time_t saved_at = time(0);
     for (;;) {
         if (stale && !events_waiting()) { /* letters that came together are drawn together */
@@ -265,14 +265,19 @@ static void edit_note(const char *file) {
             stale = 0;
             dirty = 1;
         }
-        event e = input_wait(dirty ? type_pause_ms() + 100 : unsaved ? AUTOSAVE_S * 1000 : -1);
+        /* On the PW4 the sharper text comes with a flash, which holds up the
+         * next key. Under the on-screen keyboard it is left out. */
+        int sharper = dirty && !(advanced_display() && kb_visible());
+        event e = input_wait(sharper || (unsaved && !failed) ? type_pause_ms() + 100 : unsaved ? AUTOSAVE_S * 1000 : -1);
         if (unsaved && (e.type == EV_NONE || time(0) - saved_at >= AUTOSAVE_S) && time(0) - saved_at >= 5) {
             /* a pause in typing, or long enough since the last save (at most
              * one save every 5 s, to spare the flash) */
-            if (save(name) == 0) unsaved = 0;
+            failed = save(name) != 0; /* then only tried again now and then */
+            if (!failed) unsaved = 0;
             saved_at = time(0);
         }
         if (e.type == EV_NONE) {
+            if (dirty && !sharper) continue;
             if (dirty && band0 <= band1) {
                 if (!advanced_display()) { band0 = 0; band1 = rows_shown() - 1; }
                 draw_rows(&band0, &band1);
@@ -317,7 +322,9 @@ static void edit_note(const char *file) {
 static void edit(const char *file) {
     want_keys = 1;
     kb_forced = 0;
+    typing(1);
     edit_note(file);
+    typing(0);
     want_keys = 0;
 }
 

@@ -295,9 +295,12 @@ page:
             type_frame(MARGIN, FIELD_Y, W - 2 * MARGIN, FIELD_H);
             stale = 0;
         }
-        event e = input_wait(dirty ? type_pause_ms() : -1);
+        /* On the PW4 the sharper text comes with a flash, which holds up the
+         * next key. Under the on-screen keyboard it is left out. */
+        int sharper = dirty && !(advanced_display() && kb_visible());
+        event e = input_wait(sharper ? type_pause_ms() : -1);
         if (e.type == EV_NONE) {
-            if (dirty) {
+            if (sharper) {
                 field_draw(&ed, secret, shown);
                 type_settle(MARGIN, FIELD_Y, W - 2 * MARGIN, FIELD_H);
                 dirty = 0;
@@ -341,7 +344,9 @@ static int text_entry(const char *title, const char *prompt, char *buf, int n, i
     int had = want_keys;
     want_keys = 1;
     kb_forced = 0;
+    typing(1);
     int r = text_entry_run(title, prompt, buf, n, secret);
+    typing(0);
     want_keys = had;
     return r;
 }

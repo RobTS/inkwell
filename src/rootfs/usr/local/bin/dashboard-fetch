@@ -88,6 +88,14 @@ def clean(s):
     return re.sub(r"[\t\r\n]+", " ", str(s if s is not None else "")).strip()
 
 
+def wifi_on():
+    """Turns Wi-Fi back on if wifi-auto had turned it off."""
+    try:
+        subprocess.run(["wifi-auto", "need", "20"], timeout=40)
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+
+
 def get(url, headers=None, data=None):
     req = urllib.request.Request(url, data=data, headers={"User-Agent": UA, **(headers or {})})
     with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
@@ -442,10 +450,12 @@ def fetch(conf):
 def main():
     conf = read_conf()
     if len(sys.argv) == 3 and sys.argv[1] == "action":
+        wifi_on()
         return action(conf, sys.argv[2])
     if len(sys.argv) != 1:
         print(__doc__.split("\n\n")[1])
         return 2
+    wifi_on()
     os.makedirs(os.path.dirname(LOCK), exist_ok=True)
     with open(LOCK, "w") as lock:
         try:

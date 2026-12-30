@@ -1,0 +1,97 @@
+#!/bin/sh
+# wifi-auto: optionally turns the PW4 edition's Wi-Fi off while nothing uses it. Staying joined
+# to a network takes about as much power as the rest of an awake Kindle, even
+# with the chip's power saving on.
+#   wifi-auto watch   own-init runs this: Wi-Fi goes off after 2 minutes unused
+#   wifi-auto need [seconds]   turns it back on and waits for an address; 1 if
+#                     there is none. Other Kindles keep Wi-Fi on: nothing to do.
+# It stays on while the USB cable is in, while SSH over Wi-Fi is turned on,
+# while a connection is open, such as a download, and while the Wi-Fi app or
+# an app that home put in HOLD is open. Create linux/wifi.always to keep it
+# on all the time. A script that uses the network without curl runs
+# "wifi-auto need" first.
+U=/mnt/us/linux
+EDITION=/etc/own/pw4-release
+USED=/run/wifi-auto.used
+STARTED=/run/wifi-auto.started
+HOLD=/run/wifi-auto.hold # the process of an app that keeps it on, from home
+CHARGER=/sys/class/power_supply/bd71827_ac/online
+IDLE=120
+EVERY=20
+
+enabled() {
+    [ -f "$EDITION" ] && [ -f "$U/power-save" ] &&
+        [ -r /proc/device-tree/compatible ] &&
+        tr '\0' ' ' < /proc/device-tree/compatible | grep -q imx6sll
+}
+if ! enabled; then
+    [ "$1" = can-idle ] && exit 1
+    exit 0
+fi
+
+loaded() { [ -d /sys/class/net/wlan0 ]; }
+now() { cut -d. -f1 /proc/uptime; }
+
+# An established TCP connection that isn't the Kindle talking to itself
+# (127.0.0.1) or to the computer on the USB cable (192.168.15.244).
+connected() {
+    cat /proc/net/tcp /proc/net/tcp6 2>/dev/null | awk '
+        $4 == "01" { split($2, a, ":"); ip = substr(a[1], length(a[1]) - 7)
+                     if (ip != "0100007F" && ip != "F40FA8C0" && ip != "01000000") found = 1 }
+        END { exit !found }'
+}
+
+in_use() {
+    [ -f $U/wifi.always ] && return 0
+    [ -f $U/ssh-wifi ] && return 0 # someone may want to log in at any time
+    [ "$(cat $CHARGER 2>/dev/null)" = 1 ] && return 0
+    pidof wifi curl wget ntpd >/dev/null && return 0
+    [ -s $HOLD ] && kill -0 "$(cat $HOLD)" 2>/dev/null && return 0
+    connected
+}
+
+can_idle() {
+    enabled && ! in_use || return 1
+    last=$(cat "$USED" 2>/dev/null)
+    case "$last" in ''|*[!0-9]*) return 1 ;; esac
+    [ $(($(now) - last)) -ge "$IDLE" ]
+}
+
+case "$1" in
+can-idle) can_idle ;;
+need)
+    now > $USED
+    [ -f $U/wifi.off ] && exit 1
+    if wait-online 0; then
+        # Serialize the online check against a concurrent idle shutdown.
+        wlan need || exit 1
+        wait-online "${2:-15}"
+        exit $?
+    fi
+    # Wi-Fi that has been up a while without an address has no network to
+    # join. Fail at once then, as before, instead of holding up every download.
+    if loaded; then
+        t=$(cat $STARTED 2>/dev/null)
+        [ $(($(now) - ${t:-0})) -lt 15 ] || exit 1
+    else
+        now > $STARTED
+        wlan need || exit 1
+    fi
+    wait-online "${2:-15}"
+    ;;
+watch)
+    was=0
+    now > $USED
+    while :; do
+        sleep $EVERY
+        enabled || exit 0
+        if ! loaded; then was=0; continue; fi
+        t=$(now)
+        # Fresh from boot or a sleep: the two minutes start over.
+        if [ $was = 0 ] || in_use; then was=1; echo "$t" > $USED; continue; fi
+        can_idle || continue
+        wlan idle && was=0
+    done
+    ;;
+*) echo "usage: wifi-auto watch|need [seconds]" >&2; exit 2 ;;
+esac

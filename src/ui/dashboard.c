@@ -229,6 +229,7 @@ static int run_action(const char *id, char *msg, int n) {
     if (pid == 0) {
         dup2(p[1], 1);
         close(p[0]);
+        for (int fd = 3; fd < 256; fd++) close(fd); /* it may start Wi-Fi, whose daemons would keep the pipe open */
         execl(FETCH, "dashboard-fetch", "action", id, (char *)0);
         _exit(127);
     }

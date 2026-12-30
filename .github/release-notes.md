@@ -8,7 +8,9 @@ The zip holds two folders, `linux` and `documents`. It needs about 1.5 GB of fre
 
 **Books library.** The library shows titles and authors, has sorting and optional cover grids, and offers a long-press details page with confirmed deletion. Search finds books by title, author and path, and optional shelves group books by folder. Settings use paginated choice menus.
 
-**Input, arXiv and display.** Magnetic covers can sleep and wake PW3; connected Linux keyboards can type in the main text-entry apps, with cursor movement, selection, clipboard, undo and redo. arXiv adds trending papers, subject browsing and keyword search. An opt-in refresh log records display updates for ghosting diagnostics. The combined image still needs physical testing.
+**Input, arXiv and display.** Magnetic covers can sleep and wake PW3; connected Linux keyboards can type in the main text-entry apps, with cursor movement, selection, clipboard, undo and redo. arXiv adds trending papers, subject browsing and keyword search. An opt-in refresh log records display updates for ghosting diagnostics. Overlapping on-screen keyboard taps are handled in text entry, Notes and Quill; the PW4 edition avoids a flash after typing pauses. The combined image still needs physical testing.
+
+**Experimental PW4 power saving.** Opt in on the Paperwhite 4 edition by creating `linux/power-save` and restarting. Wi-Fi powers down after two minutes idle and restarts for apps; automatic sleep is five minutes on battery. `linux/wifi.always` keeps Wi-Fi on. Remove the power-save file and restart to restore the usual policy. The combined release image has not been physically tested.
 
 **Dashboard customization.** Add your own Dashboard rows using the optional `linux/dashboard-lines.sh` script. The example is included, and the script stays on the drive across updates.
 

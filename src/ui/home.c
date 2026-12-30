@@ -287,12 +287,43 @@ static void draw_home(int flash) {
 
 /* ---- actions ----------------------------------------------------------------------- */
 
+/* wifi-auto turns a PW4's Wi-Fi off while nothing uses it. Inkwell's own apps
+ * bring it back when they download something. The Browser is about to, so it
+ * gets it as it opens. The Terminal and the SSH app, and any app that isn't
+ * Inkwell's and may not know of wifi-auto, keep it on while they are open. */
+#ifndef WIFI_HOLD
+#define WIFI_HOLD "/run/wifi-auto.hold"
+#endif
+enum { WIFI_NO, WIFI_AT_START, WIFI_WHILE_OPEN };
+static int wifi_use(const char *cmd) {
+    static const char *const own[] = {"bin/quill", "games/rd-kindle", "games/triking", "bin/doom", "bin/sketch", "bin/notes", "bin/books",
+                                      "bin/library", "bin/dashboard", "bin/arxiv", "bin/chess", "bin/settings", "bin/wifi", 0};
+    static const char dir[] = "/usr/local/";
+    if (strncmp(cmd, dir, sizeof dir - 1)) return WIFI_WHILE_OPEN;
+    cmd += sizeof dir - 1;
+    size_t n = strcspn(cmd, " ");
+    if (n == 11 && !strncmp(cmd, "bin/browser", n)) return WIFI_AT_START;
+    for (int i = 0; own[i]; i++) if (strlen(own[i]) == n && !strncmp(cmd, own[i], n)) return WIFI_NO;
+    return WIFI_WHILE_OPEN;
+}
+
 static int run_app(const app *a) {
     int st = 0;
     wait_last_update(); /* the pressed icon reaches the panel before the app draws */
     pid_t pid = fork();
     if (pid == 0) {
         setsid();
+        int wifi = power_save() ? wifi_use(a->cmd) : WIFI_NO;
+        if (wifi == WIFI_WHILE_OPEN) {
+            /* This process becomes the app, so its number says how long. */
+            FILE *f = fopen(WIFI_HOLD, "w");
+            if (f) { fprintf(f, "%d\n", (int)getpid()); fclose(f); }
+        }
+        if (wifi && fork() == 0) {
+            for (int fd = 3; fd < 256; fd++) close(fd); /* for the daemons it starts */
+            execl("/usr/local/bin/wifi-auto", "wifi-auto", "need", (char *)0);
+            _exit(127);
+        }
         execl("/bin/sh", "sh", "-c", a->cmd, (char *)0);
         _exit(127);
     }

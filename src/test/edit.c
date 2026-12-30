@@ -9,6 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
+#include <sys/wait.h>
 #define INPUT_DIR "input"
 #define DIR_NOTES "notes"
 #define CLIPBOARD "clipboard"
@@ -193,6 +194,43 @@ static void in_notes(void) {
     edit_end(&ed);
 }
 
+/* Typed on the on-screen keyboard of a PW4, where nothing is redrawn once
+ * typing pauses, a note still has to be saved soon after the pause. Another
+ * process types, waits, looks at the file and only then leaves the note. */
+static void saves_at_a_pause(void) {
+    int p[2], st = 1;
+    if (pipe(p)) exit(2);
+    fcntl(p[0], F_SETFL, O_NONBLOCK);
+    touchfd = p[0];
+    tx0 = ty0 = 0; tx1 = W - 1; ty1 = H - 1;
+    board_is_pw4 = pw4_release = 1;
+    mkdir("notes", 0700);
+    put("ab");
+    kb_layout();
+    rect r = kb_keys[0].r, spots[2] = {r, back_btn};
+    pid_t pid = fork();
+    if (!pid) {
+        int kept = 0;
+        for (int i = 0; i < 2; i++) {
+            usleep(300000);
+            struct input_event e[] = {
+                {.type = EV_ABS, .code = ABS_MT_TRACKING_ID, .value = i + 1}, {.type = EV_ABS, .code = ABS_MT_POSITION_X, .value = spots[i].x + spots[i].w / 2},
+                {.type = EV_ABS, .code = ABS_MT_POSITION_Y, .value = spots[i].y + spots[i].h / 2}, {.type = EV_SYN, .code = SYN_REPORT},
+                {.type = EV_ABS, .code = ABS_MT_TRACKING_ID, .value = -1}, {.type = EV_SYN, .code = SYN_REPORT}};
+            if (write(p[1], e, sizeof e) != sizeof e) _exit(2);
+            if (i) break;
+            for (int t = 0; t < 80 && !kept; t++) { usleep(100000); kept = strlen(saved()) == 3; }
+        }
+        _exit(!kept);
+    }
+    edit("n.txt");
+    check(strlen(saved()) == 3, "a tapped key is typed");
+    check(waitpid(pid, &st, 0) == pid && st == 0, "a note is saved within 8 seconds of the last key");
+    close(p[0]); close(p[1]);
+    touchfd = -1;
+    board_is_pw4 = 0;
+}
+
 int main(int argc, char **argv) {
     if (argc != 2 || chdir(argv[1])) return 2;
     board_is_pw4 = 0;
@@ -201,6 +239,7 @@ int main(int argc, char **argv) {
     if (!fb || fonts_load()) return 2;
     keys();
     random_edits();
+    saves_at_a_pause();
     in_notes();
     printf("edit: %u checks passed\n", checks);
     return 0;

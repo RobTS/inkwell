@@ -35,6 +35,9 @@ static char wifi_flag[512], awake_flag[512], power_state[512], battery_log[512],
 #define BATTERY_LOG battery_log
 #define BATTERY_CAPACITY capacity
 #define AWAKE_SECS 1
+static char charger[512], power_flag[512];
+#define CHARGER_ONLINE charger
+#define POWER_SAVE_FLAG power_flag
 static char sleep_conf[512], bin_dir[512], dash_conf[512], rtc_dir[512], wlan_bin[512];
 #define SLEEP_CONF sleep_conf
 #define SLEEP_BIN_DIR bin_dir
@@ -444,6 +447,43 @@ static void cover_test(void) {
     coverfd = -1;
 }
 
+/* Whether idle_check sleeps, that many seconds after the last touch. */
+static int slept_idle;
+static void idle_slept(void) { slept_idle++; }
+static int sleeps_after(int secs, const char *online) {
+    put(charger, online);
+    last_input = time(0) - secs;
+    slept_idle = 0;
+    idle_check();
+    return slept_idle;
+}
+static void idle_sleep(const char *dir) {
+    void (*hook)(void) = idle_hook;
+    int was = board_is_pw4;
+    idle_hook = idle_slept;
+    snprintf(charger, sizeof charger, "%s/charger", dir);
+    board_is_pw4 = 1;
+    int edition = pw4_release;
+    snprintf(power_flag, sizeof power_flag, "%s/power-save", dir);
+    pw4_release = 1;
+    check(!sleeps_after(301, "0\n") && sleeps_after(901, "0\n"), "PW4 without opt-in sleeps after 15 minutes");
+    put(power_flag, "");
+    pw4_release = 0;
+    check(!sleeps_after(301, "0\n") && sleeps_after(901, "0\n"), "common edition ignores the power-saving flag");
+    pw4_release = 1;
+    check(!sleeps_after(290, "0\n") && sleeps_after(301, "0\n"), "a PW4 on battery sleeps after 5 minutes");
+    check(!sleeps_after(890, "1\n") && sleeps_after(901, "1\n"), "on the charger after 15");
+    check(!sleeps_after(600, "1\n") && !sleeps_after(610, "0\n"), "unplugging doesn't put it to sleep at once");
+    check(time(0) - last_input < 5 && sleeps_after(301, "0\n"), "but 5 minutes later it does");
+    board_is_pw4 = 0;
+    check(!sleeps_after(890, "0\n") && sleeps_after(901, "0\n"), "a PW3 sleeps after 15 minutes, as before");
+    unlink(charger);
+    unlink(power_flag);
+    pw4_release = edition;
+    board_is_pw4 = was;
+    idle_hook = hook;
+}
+
 int main(int argc, char **argv) {
     if (argc != 2) return 2;
     snprintf(wifi_flag, sizeof wifi_flag, "%s/ssh-wifi", argv[1]);
@@ -498,6 +538,7 @@ int main(int argc, char **argv) {
     check(!log[0], "no battery reading, no log line");
 
     sleep_screen(argv[1]);
+    idle_sleep(argv[1]);
 
     free(fb);
     printf("PASS sleep: %u checks; no physical device validation\n", checks);

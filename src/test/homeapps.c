@@ -91,6 +91,11 @@ int main(int argc, char **argv) {
     mkdir(p, 0755);
     W = 1072; H = 1448;
 
+    check(wifi_use("/usr/local/bin/notes") == WIFI_NO && wifi_use("/usr/local/bin/books --x") == WIFI_NO, "Inkwell's apps bring Wi-Fi back themselves");
+    check(wifi_use("/usr/local/bin/browser") == WIFI_AT_START && wifi_use("/usr/local/bin/term") == WIFI_WHILE_OPEN, "the Browser gets it at once, the Terminal keeps it");
+    check(wifi_use("/usr/local/apps/verso/verso") == WIFI_WHILE_OPEN && wifi_use("/usr/local/bin/notes2") == WIFI_WHILE_OPEN && wifi_use("cd /x && ./y") == WIFI_WHILE_OPEN,
+          "an app that isn't Inkwell's keeps it");
+
     load(17); /* the stock list, Library and Verso */
     check(napps == 17 && !strcmp(apps[0].label, "A0") && !strcmp(apps[16].label, "A16"), "seventeen apps are all shown, and a line with one | is not an app");
     grid_fits();

@@ -715,16 +715,30 @@ static int want_moves;
 static int coalesce_moves; /* opt in only for gestures that need the latest sample */
 
 /* Idle sleep. ui.h points idle_hook at a function that shows the sleep
- * screen and suspends, so every app sleeps after IDLE_SECS without a touch.
+ * screen and suspends, so every app sleeps after IDLE_SECS without a touch,
+ * or on a PW4's battery IDLE_SECS_BATTERY.
  * Apps that are busy without touches (a terminal printing, Quill writing)
  * call idle_touch() to stay awake. */
 #define IDLE_SECS (15 * 60)
+#define IDLE_SECS_BATTERY (5 * 60)
 static time_t last_input;
 static void (*idle_hook)(void);
 static void idle_touch(void) { last_input = time(0); }
 static void idle_check(void) {
     if (!last_input) idle_touch();
-    if (idle_hook && time(0) - last_input >= IDLE_SECS) { idle_hook(); idle_touch(); }
+    static int charging;
+    long idle = (long)(time(0) - last_input);
+    if (!idle_hook || idle < (power_save() ? IDLE_SECS_BATTERY : IDLE_SECS)) return;
+    if (idle < IDLE_SECS && on_charger()) { charging = 1; return; }
+    if (idle < IDLE_SECS && charging) {
+        /* Just unplugged, perhaps in someone's hand: the time starts over. */
+        charging = 0;
+        idle_touch();
+        return;
+    }
+    charging = 0;
+    idle_hook();
+    idle_touch();
 }
 
 static void evq_add(event e) {
@@ -753,7 +767,42 @@ static void evq_push(event e) {
     evq_add(e);
 }
 
+/* Fast typing rolls from one finger to the next: the second lands before the
+ * first lifts. While typing is on, that ends the first one's tap and starts
+ * the second's, where otherwise only the first counts. The kernel keeps each
+ * finger's position in a slot of its own, and sends only what changed. */
+#define SLOTS 16
+static int rolling, t_slot, t_active, slot_x[SLOTS], slot_y[SLOTS];
+static int touch_x(int v) { return (v - tx0) * (panel_w() - 1) / (tx1 - tx0 ? tx1 - tx0 : 1); }
+static int touch_y(int v) { return (v - ty0) * (panel_h() - 1) / (ty1 - ty0 ? ty1 - ty0 : 1); }
 static void input_events(int quiet);
+static void typing(int on) {
+    if (on && !rolling) {
+        input_events(0);
+        struct { __u32 code; __s32 v[SLOTS]; } x = {ABS_MT_POSITION_X, {0}}, y = {ABS_MT_POSITION_Y, {0}};
+        struct input_absinfo slot;
+        if (ioctl(touchfd, EVIOCGABS(ABS_MT_SLOT), &slot) == 0)
+            t_slot = slot.value >= 0 && slot.value < SLOTS ? slot.value : -1;
+        if (t_slot < 0) t_slot = 0;
+        t_active = t_slot;
+        if (ioctl(touchfd, EVIOCGMTSLOTS(sizeof x), &x) >= 0 && ioctl(touchfd, EVIOCGMTSLOTS(sizeof y), &y) >= 0) {
+            for (int i = 0; i < SLOTS; i++) { slot_x[i] = touch_x(x.v[i]); slot_y[i] = touch_y(y.v[i]); }
+        } else {
+            /* Old kernels do not support EVIOCGMTSLOTS. Keep the last
+             * tracked position, including the saved cross-app coordinates. */
+            slot_x[t_active] = t_x;
+            slot_y[t_active] = t_y;
+        }
+    } else if (!on && rolling) {
+        /* A synthetic tap can close the editor before the other finger
+         * lifts. Don't deliver that unfinished gesture to the next page. */
+        input_events(1);
+        t_down = 0;
+        t_moved = 0;
+        evq_head = evq_tail = 0;
+    }
+    rolling = on;
+}
 
 /* Drops waiting taps (after a child app, or when the page changes under
  * the finger), but still follows the finger so the position stays right. */
@@ -803,14 +852,33 @@ static void input_events(int quiet) {
         for (int i = 0; i < n / (long)sizeof *ev; i++) {
             struct input_event *e = &ev[i];
             if (e->type == EV_ABS) {
-                if (e->code == ABS_MT_POSITION_X) t_x = (e->value - tx0) * (panel_w() - 1) / (tx1 - tx0 ? tx1 - tx0 : 1), t_moved = 1;
-                else if (e->code == ABS_MT_POSITION_Y) t_y = (e->value - ty0) * (panel_h() - 1) / (ty1 - ty0 ? ty1 - ty0 : 1), t_moved = 1;
+                int mine = !rolling || t_slot == t_active;
+                if (e->code == ABS_MT_SLOT) {
+                    t_slot = e->value >= 0 && e->value < SLOTS ? e->value : -1;
+                    continue;
+                }
+                if (rolling && t_slot < 0) continue;
+                if (e->code == ABS_MT_POSITION_X) {
+                    int x = touch_x(e->value);
+                    if (t_slot >= 0) slot_x[t_slot] = x;
+                    if (mine) t_x = x, t_moved = 1;
+                } else if (e->code == ABS_MT_POSITION_Y) {
+                    int y = touch_y(e->value);
+                    if (t_slot >= 0) slot_y[t_slot] = y;
+                    if (mine) t_y = y, t_moved = 1;
+                }
                 else if (e->code == ABS_MT_TRACKING_ID) {
                     /* The kernel drops coordinates that didn't change, so a finger
                      * landing where the last one lifted sends none. Count the
                      * landing itself as movement. */
-                    if (e->value >= 0 && !t_down) { t_down = 1; t_sx = -1; t_moved = 1; }
-                    else if (e->value < 0 && t_down) {
+                    if (e->value >= 0 && t_down && !mine) {
+                        if (!quiet) evq_push((event){EV_TAP, t_sx >= 0 ? t_sx : t_x, t_sx >= 0 ? t_sy : t_y, t_x, t_y});
+                        t_down = 0;
+                    }
+                    if (e->value >= 0 && !t_down) {
+                        t_down = 1; t_sx = -1; t_moved = 1;
+                        if (rolling) { t_active = t_slot; t_x = slot_x[t_slot]; t_y = slot_y[t_slot]; }
+                    } else if (e->value < 0 && t_down && mine) {
                         t_down = 0;
                         touch_save();
                         if (!quiet) evq_push((event){EV_TAP, t_sx >= 0 ? t_sx : t_x, t_sx >= 0 ? t_sy : t_y, t_x, t_y});

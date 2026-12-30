@@ -3,6 +3,7 @@
 import fcntl
 import json
 import re
+import subprocess
 import sys
 import time
 import urllib.parse
@@ -19,7 +20,16 @@ ATOM = "{http://www.w3.org/2005/Atom}"
 ID = re.compile(r"(?:[0-9]{4}\.[0-9]{4,5}|[a-zA-Z][a-zA-Z.-]*/[0-9]{7})(?:v[0-9]+)?")
 
 
+def wifi_on():
+    """Turns Wi-Fi back on if wifi-auto had turned it off."""
+    try:
+        subprocess.run(["wifi-auto", "need"], stdout=subprocess.DEVNULL, timeout=40)
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+
+
 def download(url):
+    wifi_on()
     req = urllib.request.Request(url, headers={"User-Agent": "Inkwell arXiv reader (github.com/pragyaangaur/inkwell)"})
     with urllib.request.urlopen(req, timeout=12) as response:
         data = response.read(2**20 + 1)

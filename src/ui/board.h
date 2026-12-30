@@ -34,6 +34,10 @@ static int pw4_edition(void) {
     return pw4_release;
 }
 static int advanced_display(void) { return pw4_edition(); }
+#ifndef POWER_SAVE_FLAG
+#define POWER_SAVE_FLAG "/mnt/us/linux/power-save"
+#endif
+static int power_save(void) { return pw4_edition() && access(POWER_SAVE_FLAG, F_OK) == 0; }
 
 static const char *board_name(void) { return board_pw4() ? "Kindle Paperwhite 4" : "Kindle Paperwhite 3"; }
 static const char *board_cpu(void) { return board_pw4() ? "i.MX6 SoloLite Lite" : "i.MX6 SoloLite"; }
@@ -82,6 +86,18 @@ static void battery_status(char *out, int n) {
     if (chg[0] == '1') snprintf(out, n, "Charging");
     else if (ac[0] == '1' && cap[0] && strcmp(cap, "100") == 0) snprintf(out, n, "Full");
     else snprintf(out, n, "Discharging");
+}
+
+/* 1 while the cable powers the Kindle, even once the battery is full. */
+#ifndef CHARGER_ONLINE
+#define CHARGER_ONLINE "/sys/class/power_supply/bd71827_ac/online"
+#endif
+static int on_charger(void) {
+    char s[24];
+    board_read(CHARGER_ONLINE, s, sizeof s);
+    if (s[0]) return s[0] == '1';
+    battery_status(s, sizeof s);
+    return !strcmp(s, "Charging") || !strcmp(s, "Full");
 }
 
 static void battery_cycles(char *out, int n) {

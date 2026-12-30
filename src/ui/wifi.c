@@ -8,6 +8,7 @@
 #include <time.h>
 
 #define OFF_FLAG "/mnt/us/linux/wifi.off"
+#define WPA_SOCKET "/run/wpa_supplicant/wlan0"
 #define UDHCPC_PID "/run/udhcpc.wlan0.pid"
 
 /* Runs argv and collects its standard output. No shell, so SSIDs and
@@ -18,9 +19,11 @@ static int run(char *const argv[], char *out, int n) {
     pid_t pid = fork();
     if (pid == 0) {
         dup2(p[1], 1);
-        close(p[0]);
         int null = open("/dev/null", O_WRONLY);
         dup2(null, 2);
+        /* The daemons wlan starts outlive it. With the pipe still open in
+         * them, the read below would never see its end. */
+        for (int fd = 3; fd < 256; fd++) close(fd);
         execvp(argv[0], argv);
         _exit(127);
     }
@@ -332,10 +335,22 @@ static void toggle_power(void) {
     if (!wifi_off) do_scan();
 }
 
+/* wifi-auto turns Wi-Fi off while nothing uses it. Bring it back and wait for
+ * wpa_supplicant, which everything on this page talks to. */
+static void wake_wifi(void) {
+    if (!power_save() || access(WPA_SOCKET, F_OK) == 0) return;
+    draw_page("Starting Wi-Fi...");
+    char *argv[] = {"wlan", "need", 0};
+    char out[64];
+    run(argv, out, sizeof out);
+    for (int i = 0; i < 80 && access(WPA_SOCKET, F_OK); i++) usleep(100000);
+}
+
 int main(void) {
     if (fb_open() || fonts_load()) return 1;
     input_open();
     wifi_off = access(OFF_FLAG, F_OK) == 0;
+    wake_wifi();
     read_status();
     read_scan(); /* whatever wpa_supplicant already knows, so the page isn't empty */
     draw_page(wifi_off ? "Wi-Fi is off" : nnets ? 0 : "Scanning...");
