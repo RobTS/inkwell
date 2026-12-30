@@ -110,7 +110,7 @@ static int fb_open(void) {
     }
     if (v.bits_per_pixel != 8) { fprintf(stderr, "expected 8 bpp, got %u\n", v.bits_per_pixel); return -1; }
     /* The PW2 has no device tree either; its 758x1024 panel tells it apart. */
-    if (!board_pw4() && v.yres == 1024 && v.xres >= 758 && v.xres <= 768) board_is_pw2 = 1;
+    board_set_panel_geometry(v.xres, v.yres);
     phys_w = v.xres; phys_h = v.yres; panel_pitch = f.line_length;
     unsigned char *m = mmap(0, f.smem_len, PROT_READ | PROT_WRITE, MAP_SHARED, fbfd, 0);
     if (m == MAP_FAILED) return -1;
@@ -400,6 +400,7 @@ static void refresh(int x, int y, int w, int h, int wf, int full, int wait) {
     if (x + w > W) w = W - x;
     if (y + h > H) h = H - y;
     if (w <= 0 || h <= 0) return;
+    int scaled = base_w != phys_w || base_h != phys_h;
     /* Map the drawing canvas to the upright base canvas, then to the panel. */
     int bx = x, by = y, bw = w, bh = h;
     if (screen_turned == TURNED_RIGHT) { bx = y; by = base_h - (x + w); bw = h; bh = w; }
@@ -413,7 +414,7 @@ static void refresh(int x, int y, int w, int h, int wf, int full, int wait) {
     if (px2 > phys_w) px2 = phys_w;
     if (py2 > phys_h) py2 = phys_h;
     /* The PW2's EPDC takes 8-pixel aligned horizontal updates. */
-    if (board_pw2()) {
+    if (scaled) {
         px &= ~7;
         px2 = (px2 + 7) & ~7;
         if (px2 > phys_w) px2 = phys_w;
@@ -440,7 +441,6 @@ static void refresh(int x, int y, int w, int h, int wf, int full, int wait) {
     /* a big update straight after another (a press, a toast) waits for it,
      * so the two can't collide; 1 s covers the slowest waveform */
     if (big && board_pw4() && last_mk && mono_ms() - last_mk_ms < 1000) wait_last_update();
-    int scaled = base_w != phys_w || base_h != phys_h;
     if (screen_turned) { /* after the wait, for the same reason */
         if (scaled) {
             int cx0 = (int)((long)px * base_w / phys_w), cy0 = (int)((long)py * base_h / phys_h);

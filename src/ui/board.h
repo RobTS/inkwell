@@ -28,19 +28,13 @@ static int board_pw4(void) {
     }
     return board_is_pw4;
 }
-static int board_is_pw2 = -1;
-static int board_pw2(void) {
-    if (board_is_pw2 >= 0) return board_is_pw2;
-    board_is_pw2 = 0;
-    if (!board_pw4()) {
-        FILE *f = fopen("/sys/class/graphics/fb0/virtual_size", "r");
-        int w = 0, h = 0;
-        if (f) {
-            if (fscanf(f, "%d,%d", &w, &h) == 2 && w == 768 && h >= 1024) board_is_pw2 = 1;
-            fclose(f);
-        }
-    }
-    return board_is_pw2;
+static int board_is_pw2 = 0;
+static int board_pw2(void) { return board_is_pw2; }
+/* The PW2 shares the PW3's device-tree-less kernel and drivers; its 758x1024
+ * panel is what tells it apart. fb_open sets this from the framebuffer info,
+ * so board_pw2() stays a pure query usable before any device is opened. */
+static void board_set_panel_geometry(int w, int h) {
+    board_is_pw2 = !board_pw4() && h == 1024 && w >= 758 && w <= 768;
 }
 /* The PW4 edition enables features validated on that board. The marker belongs
  * to the image, so selecting a release never changes user configuration. */
