@@ -179,6 +179,11 @@ for m in dev dev/pts proc sys; do mounted "$R/$m" || mount -o bind "/$m" "$R/$m"
 mkdir -p $R/mnt/us
 mounted $R/mnt/us || mount -o bind /mnt/base-us $R/mnt/us
 
+# Amazon's early_progress animator starts on display_ready and keeps drawing
+# the pre-boot spinner over /dev/fb0 for as long as dbus waits. Stop it before
+# the splash so it cannot paint over Inkwell. The job is absent on some boards.
+stop early_progress 2>/dev/null || true
+
 # What differs between Kindles. The PW3 (kernel 3.0) shows the userstore over
 # USB with g_file_storage and has an Atheros Wi-Fi chip. The PW4 (kernel 4.1)
 # uses g_mass_storage with its own product id and a Broadcom chip, whose
