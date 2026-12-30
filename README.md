@@ -65,7 +65,7 @@ You need a **Kindle Paperwhite 3** (the 7th generation, from 2015), a **Kindle P
 | --- | --- | --- |
 | Paperwhite 3 (7th gen, 5.16.2.1.1) | [v1.6.0 common](https://github.com/pragyaangaur/inkwell/releases/tag/v1.6.0) or [v1.2.0](https://github.com/pragyaangaur/inkwell/releases/tag/v1.2.0) | v1.2.0 booted and tested from scratch; v1.6.0 hardware testing pending |
 | Paperwhite 4 (10th gen, 5.18.1, 5.16.10.0.1 and 5.12.4) | [v1.7.0 PW4](https://github.com/pragyaangaur/inkwell/releases/tag/v1.7.0) or v1.6.0 common | v1.7.0 and v1.9.0-beta.3 booted on 5.16.10.0.1; Books, Browser, Wi-Fi suspend/resume, stock UI and OTA to beta.5 tested ([report #48](https://github.com/pragyaangaur/inkwell/issues/48)); 5.12.4 Wi-Fi suspend/resume and restart tested on beta.9 with [the fallback scripts](https://github.com/pragyaangaur/inkwell/pull/58) |
-| Paperwhite 2 (6th gen, 5.12.2.2) | Experimental common build | [Scaling and startup issue #5](https://github.com/pragyaangaur/inkwell/issues/5); 1072x1448 layout rendered in a virtual canvas and scaled to the 758x1024 panel, hardware testing pending |
+| Paperwhite 2 (6th gen, 5.12.2.2) | Experimental common build | [Scaling and startup issue #5](https://github.com/pragyaangaur/inkwell/issues/5); booted and tested on a physical PW2: 1072x1448 layout in a virtual canvas scaled to the 758x1024 panel, touch, A2 typing/games, suspend/resume and stock UI handback validated; broader app testing continues |
 | Kindle Basic 4 (KT4) | Unsupported | [Display support request #7](https://github.com/pragyaangaur/inkwell/issues/7) |
 | Paperwhite 5 (11th gen) | Unsupported | [Framebuffer and stock recovery report #10](https://github.com/pragyaangaur/inkwell/issues/10) |
 
@@ -281,7 +281,7 @@ Quill's model runs in `inkllm`, a small program around llama.cpp that Quill talk
 
 ### The Paperwhite 2 port (experimental)
 
-The Paperwhite 2 uses the PW3's kernel, power and frontlight drivers, but has a 758x1024, 212 ppi panel with a 768-byte stride. `board_pw2()` detects it from the framebuffer geometry, and `eink.h` and `kio.h` keep the 1072x1448 UI layout in memory and scale each refreshed region onto the panel with a 2x2 average. Touch coordinates are mapped back to the virtual layout, and EPDC updates are aligned to 8-pixel horizontal boundaries as the PW2 driver expects. The common image contains this path alongside the PW3/PW4 one; hardware testing on a physical PW2 is still pending.
+The Paperwhite 2 uses the PW3's kernel, power and frontlight drivers, but has a 758x1024, 212 ppi panel with a 768-byte stride. `board_pw2()` detects it from the framebuffer geometry, and `eink.h` and `kio.h` keep the 1072x1448 UI layout in memory and scale each refreshed region onto the panel with a 2x2 average. A2 updates threshold the scaled result back to black and white, touch coordinates are mapped to the virtual layout, and EPDC updates are aligned to 8-pixel horizontal boundaries with the right edge clamped to the 758-pixel panel. On the PW2 only, `boot.sh` stops Amazon's `early_progress` animator, which otherwise keeps redrawing the pre-boot spinner while `dbus` waits, and the first full page after an app returns to Home flashes to clear A2 ghosting. The common image contains this path alongside the PW3/PW4 one and it was tested on a physical PW2 running firmware 5.12.2.2.
 
 ## Things learned on the way
 
