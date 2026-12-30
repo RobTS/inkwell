@@ -436,6 +436,11 @@ static void refresh(int x, int y, int w, int h, int wf, int full, int wait) {
             }
             pages_since_flash = 0;
         }
+    } else if (board_pw2() && first) {
+        /* The PW2's scaled A2 previews leave ghosting, so clear the previous
+         * app's screen (for example a keyboard) with a full flash. */
+        why = "first-page";
+        px = py = 0; pw = phys_w; ph = phys_h; wf = WF_GC16; full = 1;
     }
     /* The waits below fix updates the PW4's driver dropped. The PW3 has never
      * shown that, and each wait costs it up to 660 ms, so it keeps drawing

@@ -15,6 +15,7 @@ static int fixture_ioctl(int, unsigned long, ...);
 #undef ioctl
 
 static struct mxcfb_rect region;
+static unsigned last_wf, last_mode;
 
 static int fixture_ioctl(int fd, unsigned long request, ...) {
     (void)fd;
@@ -23,9 +24,15 @@ static int fixture_ioctl(int fd, unsigned long request, ...) {
     void *arg = va_arg(args, void *);
     va_end(args);
     if (request == MXCFB_SEND_UPDATE) {
-        region = ((struct mxcfb_update_data *)arg)->region;
+        struct mxcfb_update_data *u = arg;
+        region = u->region;
+        last_wf = u->waveform;
+        last_mode = u->mode;
     } else if (request == MXCFB_SEND_UPDATE_PW4) {
-        region = ((struct mxcfb_update_data_pw4 *)arg)->region;
+        struct mxcfb_update_data_pw4 *u = arg;
+        region = u->region;
+        last_wf = u->waveform;
+        last_mode = u->mode;
     }
     return 0;
 }
@@ -125,6 +132,12 @@ int main(void) {
     check(fb == canvas && W == VW && H == VH && PITCH == VW, "upright draws on the virtual page again");
     e = touched(379, 512);
     check(e.x == 536 && e.y == 724, "upright touches map again");
+
+    /* Returning from an app clears its ghosting with one full flash. */
+    screen_taken_back();
+    refresh(0, 0, VW, VH, WF_GL16, 0, 0);
+    check(sent(0, 0, PW, PH) && last_wf == WF_GC16 && last_mode == 1,
+          "the first PW2 page after an app flashes the full panel");
 
     free(turned_fb);
     free(panel);
