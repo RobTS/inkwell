@@ -201,32 +201,51 @@ static void canvas_copy(int x, int y, int w, int h) {
         }
 }
 
+/* Area-coverage weights for one physical pixel: the source interval is
+ * [p*src/dst, (p+1)*src/dst), split over the source pixels it overlaps in
+ * units of 1/dst source pixels. Their weights sum to src, so the 2D average
+ * divides by src_x * src_y. */
+#define AREA_MAX_TAPS 4
+struct area_tap { unsigned short i, w; };
+struct area_taps { struct area_tap t[AREA_MAX_TAPS]; int n; };
+static void area_axis_taps(int p, int src, int dst, struct area_taps *out) {
+    int a = p * src, b = (p + 1) * src, n = 0;
+    int lo = a / dst, hi = (b - 1) / dst;
+    for (int s = lo; s <= hi && n < AREA_MAX_TAPS; s++) {
+        int l = a > s * dst ? a : s * dst;
+        int r = b < (s + 1) * dst ? b : (s + 1) * dst;
+        if (r > l) {
+            out->t[n].i = (unsigned short)s;
+            out->t[n].w = (unsigned short)(r - l);
+            n++;
+        }
+    }
+    out->n = n;
+}
+
 /* Scales an upright base-canvas rectangle onto the physical panel. Only the
- * PW2 needs this; each panel pixel averages 2x2 samples from the canvas,
- * preserving the physical size of the 300 ppi layout on the 212 ppi panel.
- * The A2 waveform only writes black and white, so mono updates threshold the
- * average instead of leaving intermediate greys. */
+ * PW2 needs this; each panel pixel averages every source pixel it covers by
+ * exact area, preserving thin strokes and the physical size of the 300 ppi
+ * layout on the 212 ppi panel. The A2 waveform only writes black and white,
+ * so mono updates threshold the average instead of leaving greys. */
 static void scale_base_to_panel(int x, int y, int w, int h, int mono) {
     if (!base_fb || !panel_fb || (base_w == phys_w && base_h == phys_h)) return;
+    static struct area_taps xtaps[2048];
+    unsigned long denom = (unsigned long)base_w * base_h;
+    for (int px = x; px < x + w; px++) area_axis_taps(px, base_w, phys_w, &xtaps[px]);
     for (int py = y; py < y + h; py++) {
-        int sy0 = (int)(((long)py * 4 + 1) * base_h / ((long)phys_h * 4));
-        int sy1 = (int)(((long)py * 4 + 3) * base_h / ((long)phys_h * 4));
-        if (sy0 < 0) sy0 = 0;
-        if (sy0 >= base_h) sy0 = base_h - 1;
-        if (sy1 < 0) sy1 = 0;
-        if (sy1 >= base_h) sy1 = base_h - 1;
-        const unsigned char *r0 = base_fb + sy0 * base_pitch;
-        const unsigned char *r1 = base_fb + sy1 * base_pitch;
+        struct area_taps ty;
+        area_axis_taps(py, base_h, phys_h, &ty);
         unsigned char *dst = panel_fb + py * panel_pitch;
         for (int px = x; px < x + w; px++) {
-            int sx0 = (int)(((long)px * 4 + 1) * base_w / ((long)phys_w * 4));
-            int sx1 = (int)(((long)px * 4 + 3) * base_w / ((long)phys_w * 4));
-            if (sx0 < 0) sx0 = 0;
-            if (sx0 >= base_w) sx0 = base_w - 1;
-            if (sx1 < 0) sx1 = 0;
-            if (sx1 >= base_w) sx1 = base_w - 1;
-            unsigned sum = r0[sx0] + r0[sx1] + r1[sx0] + r1[sx1];
-            unsigned v = (sum + 2) >> 2;
+            const struct area_taps *tx = &xtaps[px];
+            unsigned long sum = 0;
+            for (int j = 0; j < ty.n; j++) {
+                const unsigned char *row = base_fb + ty.t[j].i * base_pitch;
+                for (int i = 0; i < tx->n; i++)
+                    sum += (unsigned long)row[tx->t[i].i] * tx->t[i].w * ty.t[j].w;
+            }
+            unsigned v = (unsigned)((sum + denom / 2) / denom);
             dst[px] = (unsigned char)(mono ? (v < 0x80 ? BLACK : WHITE) : v);
         }
     }

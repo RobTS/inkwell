@@ -158,26 +158,47 @@ static int refresh_errors;
  * PW3/PW4, then scaled down in refresh(). */
 static u8 canvas[1072 * 1448];
 
+/* Exact area-coverage weights for one physical pixel: the source interval
+ * [p*src/dst, (p+1)*src/dst) is split over the source pixels it overlaps.
+ * Weights are in 1/dst source pixels and sum to src. */
+#define AREA_MAX_TAPS 4
+struct area_tap { unsigned short i, w; };
+struct area_taps { struct area_tap t[AREA_MAX_TAPS]; int n; };
+static void area_axis_taps(int p, int src, int dst, struct area_taps *out) {
+    int a = p * src, b = (p + 1) * src, n = 0;
+    int lo = a / dst, hi = (b - 1) / dst;
+    for (int s = lo; s <= hi && n < AREA_MAX_TAPS; s++) {
+        int l = a > s * dst ? a : s * dst;
+        int r = b < (s + 1) * dst ? b : (s + 1) * dst;
+        if (r > l) {
+            out->t[n].i = (unsigned short)s;
+            out->t[n].w = (unsigned short)(r - l);
+            n++;
+        }
+    }
+    out->n = n;
+}
+
+/* Averages every source pixel each panel pixel covers by exact area, not by
+ * fixed point samples: at 1072->758 a point sampler misses thin strokes and
+ * makes small text grainy. A2 updates threshold the average to black/white. */
 static void scale_base_to_panel(int x, int y, int w, int h, int mono) {
+    static struct area_taps xtaps[2048];
+    unsigned long denom = (unsigned long)W * H;
+    for (int px = x; px < x + w; px++) area_axis_taps(px, W, phys_w, &xtaps[px]);
     for (int py = y; py < y + h; py++) {
-        int sy0 = (int)(((long)py * 4 + 1) * H / ((long)phys_h * 4));
-        int sy1 = (int)(((long)py * 4 + 3) * H / ((long)phys_h * 4));
-        if (sy0 < 0) sy0 = 0;
-        if (sy0 >= H) sy0 = H - 1;
-        if (sy1 < 0) sy1 = 0;
-        if (sy1 >= H) sy1 = H - 1;
-        const u8 *r0 = fb + sy0 * PITCH;
-        const u8 *r1 = fb + sy1 * PITCH;
+        struct area_taps ty;
+        area_axis_taps(py, H, phys_h, &ty);
         u8 *dst = panel_fb + py * panel_pitch;
         for (int px = x; px < x + w; px++) {
-            int sx0 = (int)(((long)px * 4 + 1) * W / ((long)phys_w * 4));
-            int sx1 = (int)(((long)px * 4 + 3) * W / ((long)phys_w * 4));
-            if (sx0 < 0) sx0 = 0;
-            if (sx0 >= W) sx0 = W - 1;
-            if (sx1 < 0) sx1 = 0;
-            if (sx1 >= W) sx1 = W - 1;
-            unsigned sum = r0[sx0] + r0[sx1] + r1[sx0] + r1[sx1];
-            unsigned v = (sum + 2) >> 2;
+            const struct area_taps *tx = &xtaps[px];
+            unsigned long sum = 0;
+            for (int j = 0; j < ty.n; j++) {
+                const u8 *row = fb + ty.t[j].i * PITCH;
+                for (int i = 0; i < tx->n; i++)
+                    sum += (unsigned long)row[tx->t[i].i] * tx->t[i].w * ty.t[j].w;
+            }
+            unsigned v = (unsigned)((sum + denom / 2) / denom);
             dst[px] = (u8)(mono ? (v < 0x80 ? 0x00 : 0xFF) : v);
         }
     }

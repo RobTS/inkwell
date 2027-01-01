@@ -106,6 +106,17 @@ int main(void) {
         }
     check(mono, "A2 scaled updates contain only black and white");
 
+    /* Area filtering keeps the coverage of a one-pixel line at the scale
+     * boundary instead of dropping it or over-darkening it. */
+    memset(canvas, WHITE, (size_t)VW * VH);
+    for (int y = 0; y < VH; y++) canvas[y * PITCH + 536] = BLACK;
+    memset(panel, 0x11, (size_t)PP * PH);
+    refresh(536, 0, 1, 1, WF_GC16, 0, 0);
+    check(sent(376, 0, 8, 1), "a one-pixel line maps to its aligned panel strip");
+    check(panel[0 * PP + 379] > 60 && panel[0 * PP + 379] < 90,
+          "area scaling preserves the one-third grey coverage of a thin line");
+    check(panel[0 * PP + 380] == WHITE, "the neighbouring panel pixel stays white");
+
     /* The last visible column aligns to 752 and clamps its right edge to 758. */
     memset(canvas, WHITE, (size_t)VW * VH);
     for (int y = 0; y < 2; y++) memset(canvas + y * PITCH + VW - 2, BLACK, 2);
