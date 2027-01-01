@@ -115,6 +115,36 @@ static pid_t press_after(const char *wait_file) {
     return pid;
 }
 
+static const char cover_shut[] = "online@/devices/virtual/misc/hall\0HALLSENSOR=closed";
+static const char cover_open[] = "offline@/devices/virtual/misc/hall\0HALLSENSOR=opened";
+
+/* Sends a cover event after delay so a waiting sleep screen can be woken. */
+static pid_t cover_after(int fd, const char *msg, size_t n, unsigned int delay) {
+    pid_t pid = fork();
+    if (pid == 0) {
+        usleep(delay);
+        if (write(fd, msg, n) != (ssize_t)n) _exit(1);
+        _exit(0);
+    }
+    if (pid < 0) exit(2);
+    return pid;
+}
+
+/* Writes charger=0 after delay, so a charging PW3 can fall into mem sleep. */
+static pid_t unplug_after(const char *path, unsigned int delay) {
+    pid_t pid = fork();
+    if (pid == 0) {
+        usleep(delay);
+        FILE *f = fopen(path, "w");
+        if (!f) _exit(1);
+        fputs("0\n", f);
+        if (fclose(f)) _exit(1);
+        _exit(0);
+    }
+    if (pid < 0) exit(2);
+    return pid;
+}
+
 /* Sleeps once from a clean log and state file; returns the seconds asleep. */
 static double sleep_once(char *log, size_t n) {
     put(power_state, "");
@@ -416,32 +446,30 @@ static void cover_test(void) {
     int pair[2];
     if (socketpair(AF_UNIX, SOCK_DGRAM | SOCK_NONBLOCK, 0, pair)) exit(2);
     coverfd = pair[0];
-    static const char shut[] = "online@/devices/virtual/misc/hall\0HALLSENSOR=closed";
-    static const char open[] = "offline@/devices/virtual/misc/hall\0HALLSENSOR=opened";
     void (*saved)(void) = idle_hook;
     idle_hook = count_sleep;
     sender = 42;
-    send_cover(pair[1], shut, sizeof shut);
+    send_cover(pair[1], cover_shut, sizeof cover_shut);
     check(input_wait(0).type == EV_NONE && !sleeps, "ignore a userspace sender");
     sender = 0;
-    send_cover(pair[1], shut, 9);
+    send_cover(pair[1], cover_shut, 9);
     send_cover(pair[1], "online@/devices/virtual/misc/hall2", sizeof "online@/devices/virtual/misc/hall2");
     check(input_wait(0).type == EV_NONE && !sleeps, "ignore partial and unrelated events");
-    send_cover(pair[1], shut, sizeof shut);
-    send_cover(pair[1], open, sizeof open);
+    send_cover(pair[1], cover_shut, sizeof cover_shut);
+    send_cover(pair[1], cover_open, sizeof cover_open);
     check(input_wait(0).type == EV_NONE && !sleeps, "ignore a close already followed by an open");
-    send_cover(pair[1], shut, sizeof shut);
+    send_cover(pair[1], cover_shut, sizeof cover_shut);
     check(input_wait(0).type == EV_NONE && sleeps == 1, "close sleeps without sending an app the power key");
-    send_cover(pair[1], shut, sizeof shut);
+    send_cover(pair[1], cover_shut, sizeof cover_shut);
     check(!wait_for_power(10), "closing the cover during sleep does not wake");
-    send_cover(pair[1], open, sizeof open);
+    send_cover(pair[1], cover_open, sizeof cover_open);
     check(wait_for_power(100), "opening the cover wakes a waiting sleep screen");
     idle_hook = 0;
-    send_cover(pair[1], shut, sizeof shut);
+    send_cover(pair[1], cover_shut, sizeof cover_shut);
     check(input_wait(0).type == EV_POWER, "lock and Dashboard handle their own sleep");
     idle_hook = saved;
     char log[512];
-    send_cover(pair[1], open, sizeof open);
+    send_cover(pair[1], cover_open, sizeof cover_open);
     sleep_once(log, sizeof log);
     check(!log[0], "opening while drawing cancels a pending suspend");
     close(pair[0]);
@@ -484,6 +512,64 @@ static void idle_sleep(const char *dir) {
     pw4_release = edition;
     board_is_pw4 = was;
     idle_hook = hook;
+}
+
+/* PW3 on USB power must not write mem: on the device it early-resumes and can
+ * leave the Hall IRQ dead. It stays on the sleep screen until the power
+ * button, cover open or unplugging. PW4 keeps its old suspend. */
+static void usb_sleep(const char *dir) {
+    char log[512], state[64];
+    int was4 = board_is_pw4;
+    snprintf(charger, sizeof charger, "%s/charger", dir);
+    board_is_pw4 = 0;
+    unlink(wifi_flag);
+    unlink(awake_flag);
+    put(charger, "1\n");
+
+    put(power_state, "");
+    put(battery_log, "");
+    press_power();
+    sleep_now();
+    get(power_state, state, sizeof state);
+    get(battery_log, log, sizeof log);
+    check(!state[0] && !log[0], "PW3 on USB: sleep stays awake and power wakes it without mem");
+
+    int pair[2];
+    if (socketpair(AF_UNIX, SOCK_DGRAM | SOCK_NONBLOCK, 0, pair)) exit(2);
+    coverfd = pair[0];
+    sender = 0;
+    put(power_state, "");
+    put(battery_log, "");
+    pid_t pid = cover_after(pair[1], cover_open, sizeof cover_open, 150000);
+    sleep_now();
+    waitpid(pid, 0, 0);
+    get(power_state, state, sizeof state);
+    get(battery_log, log, sizeof log);
+    check(!state[0] && !log[0], "PW3 on USB: opening the cover wakes without mem");
+
+    put(power_state, "");
+    put(battery_log, "");
+    pid = unplug_after(charger, 150000);
+    sleep_now();
+    waitpid(pid, 0, 0);
+    get(power_state, state, sizeof state);
+    get(battery_log, log, sizeof log);
+    check(!strcmp(state, "mem\n") && suspend_logged(log), "PW3 on USB: unplugging lets it suspend normally");
+
+    put(charger, "1\n");
+    board_is_pw4 = 1;
+    put(power_state, "");
+    put(battery_log, "");
+    sleep_now();
+    get(power_state, state, sizeof state);
+    get(battery_log, log, sizeof log);
+    check(!strcmp(state, "mem\n") && suspend_logged(log), "PW4 on USB: still suspends as before");
+    board_is_pw4 = was4;
+
+    close(pair[0]);
+    close(pair[1]);
+    coverfd = -1;
+    unlink(charger);
 }
 
 int main(int argc, char **argv) {
@@ -566,6 +652,7 @@ int main(int argc, char **argv) {
 
     sleep_screen(argv[1]);
     idle_sleep(argv[1]);
+    usb_sleep(argv[1]);
 
     free(fb);
     printf("PASS sleep: %u checks; no physical device validation\n", checks);

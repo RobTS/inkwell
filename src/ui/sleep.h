@@ -322,6 +322,14 @@ static int stay_awake(void) {
     return (keyfd >= 0 || keyfd2 >= 0) && access(SSH_WIFI_FLAG, F_OK) == 0 && access(SSH_AWAKE_FLAG, F_OK) == 0;
 }
 
+/* On the PW3, writing mem while USB power is attached early-resumes and can
+ * leave the Hall sensor's IRQ dead, so cover sleep and wake stop working.
+ * Keep the sleep screen up while charging instead; if the cable is removed,
+ * the normal suspend path can run. */
+static int charger_awake(void) {
+    return !board_pw4() && on_charger();
+}
+
 /* Waits for the power button or opening the cover (1), ignoring taps, or
  * until timeout_ms has passed (0). A timeout below 0 waits for the button. */
 static int wait_for_power(long timeout_ms) {
@@ -399,7 +407,8 @@ static long boot_secs(void) {
 /* Shows the sleep screen and suspends until the power button wakes us. With
  * refresh_minutes set, the Kindle also wakes by itself to run the sleep
  * screen again and suspends straight after, with this function still
- * running. */
+ * running. On the PW3 with USB power attached it stays awake on the sleep
+ * screen instead (see charger_awake). */
 static void sleep_panel(void) {
     int awake = stay_awake(), keys = keyfd >= 0 || keyfd2 >= 0;
     sleep_hook hv, *h = sleep_hook_load(&hv) ? &hv : 0;
@@ -433,6 +442,11 @@ static void sleep_panel(void) {
     while (!woke) {
         /* The cover may have reopened while drawing or syncing. */
         if (cover_event() == COVER_OPENED) break;
+        if (charger_awake()) {
+            /* Stay on the sleep screen and poll so unplugging can sleep. */
+            if (wait_for_power(1000)) break;
+            continue;
+        }
         /* The write returns once the Kindle wakes. The kernel can refuse
          * (a driver busy, or the USB cable in), and the write then fails
          * at once: stay on the sleep screen until the button instead of
