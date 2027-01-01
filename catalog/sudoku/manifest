@@ -1,0 +1,16 @@
+inkwell-app 1
+id sudoku
+name Sudoku
+version 1.0.0
+editions pw4
+boards pw4
+source https://github.com/MitchellHayes/inkwell-sudoku/tree/58fd8c85836f73f626646f2da002691cfa2c6bf6
+provenance sudoku: build.sh with Zig 0.16.0 and unmodified Inkwell UI headers at 7a5adec5e076bedd1cb4b16a011cd8d01ca54109. LICENSES.txt copied verbatim. Release v1.0.0.
+licence MIT
+needs root Runs as root, like every Inkwell app.
+needs display Uses touch, the framebuffer, and Inkwell's sleep and frontlight handling.
+needs drive Saves the game in /mnt/us/sudoku.
+owns /mnt/us/sudoku
+file /usr/local/apps/sudoku/sudoku 755 d2e82ceedcda61bd19027eb6f72de317f46900245ee2b8b304d34d010144a2ff https://github.com/MitchellHayes/inkwell-sudoku/releases/download/v1.0.0/sudoku
+file /usr/local/apps/sudoku/LICENSES.txt 644 d1e85da5e33987cf258a6614ccdc58767145aee4f9f6e3a4ddd6e58edc507089 https://github.com/MitchellHayes/inkwell-sudoku/releases/download/v1.0.0/LICENSES.txt
+home Sudoku|drop|/usr/local/apps/sudoku/sudoku

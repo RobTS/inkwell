@@ -8,6 +8,7 @@ The catalog is included by default from beta.8. Open Settings → Apps on a supp
 | --- | --- |
 | [Bluetooth](bluetooth/README.md) | Paperwhite 4 |
 | [RSS](rss/README.md) | Paperwhite 3 |
+| [Sudoku](sudoku/README.md) | Paperwhite 4 |
 | [Touchpad USB](touchpad-usb/README.md) | Paperwhite 4 |
 | [Verso](verso/README.md) | Paperwhite 4 |
 
