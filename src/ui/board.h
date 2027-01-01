@@ -8,6 +8,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
+#include <fcntl.h>
 
 /* The PW3 kernel has no device tree. The PW4 says "amzn,imx6sll-rex". */
 static int board_is_pw4 = -1;
@@ -98,6 +99,28 @@ static int on_charger(void) {
     if (s[0]) return s[0] == '1';
     battery_status(s, sizeof s);
     return !strcmp(s, "Charging") || !strcmp(s, "Full");
+}
+
+/* Wario (PW2/PW3) power-button feedback turns the green MAX77696 LED on,
+ * then schedules delayed work to turn it off. The stock driver's suspend
+ * callback cancels that work. Clear it synchronously before standby on
+ * battery, preserving the charger's own LED control whenever connected or
+ * its presence is unknown. Other boards and absent attributes are no-ops. */
+#ifndef WARIO_CHARGER_PRESENT
+#define WARIO_CHARGER_PRESENT "/sys/class/power_supply/max77696-charger/present"
+#endif
+#ifndef WARIO_GREEN_LED_CTRL
+#define WARIO_GREEN_LED_CTRL "/sys/class/leds/max77696-leds.0/device/ctrl"
+#endif
+static void standby_led_off(void) {
+    if (board_pw4()) return;
+    char present[16];
+    board_read(WARIO_CHARGER_PRESENT, present, sizeof present);
+    if (strcmp(present, "0")) return;
+    int fd = open(WARIO_GREEN_LED_CTRL, O_WRONLY);
+    if (fd < 0) return;
+    (void)write(fd, "0\n", 2);
+    close(fd);
 }
 
 static void battery_cycles(char *out, int n) {

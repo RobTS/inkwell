@@ -428,6 +428,7 @@ static void sleep_panel(void) {
     sync();
     int bt_ok = bluetooth("sleep");
     if (!bt_ok) fprintf(stderr, "sleep: Bluetooth shutdown failed; skipping suspend\n");
+    if (awake || !bt_ok) standby_led_off();
     int woke = !bt_ok ? (keys ? wait_for_power(-1) : 1) : awake && wait_for_power(AWAKE_SECS * 1000L);
     while (!woke) {
         /* The cover may have reopened while drawing or syncing. */
@@ -447,6 +448,7 @@ static void sleep_panel(void) {
             if (t0 < 0 && armed) { rtc_alarm_clear(armed); armed = 0; }
             /* Always a pair: a refused suspend logs both in the same second. */
             battery_note("Suspend");
+            standby_led_off();
             ok = (f = fopen(POWER_STATE, "w")) != 0;
             if (ok) { ok = fputs("mem\n", f) >= 0; ok = (fclose(f) == 0) && ok; }
             battery_note("Resume");

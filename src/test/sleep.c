@@ -35,7 +35,9 @@ static char wifi_flag[512], awake_flag[512], power_state[512], battery_log[512],
 #define BATTERY_LOG battery_log
 #define BATTERY_CAPACITY capacity
 #define AWAKE_SECS 1
-static char charger[512], power_flag[512];
+static char charger[512], power_flag[512], wario_present[512], green_led[512];
+#define WARIO_CHARGER_PRESENT wario_present
+#define WARIO_GREEN_LED_CTRL green_led
 #define CHARGER_ONLINE charger
 #define POWER_SAVE_FLAG power_flag
 static char sleep_conf[512], bin_dir[512], dash_conf[512], rtc_dir[512], wlan_bin[512];
@@ -486,6 +488,8 @@ static void idle_sleep(const char *dir) {
 
 int main(int argc, char **argv) {
     if (argc != 2) return 2;
+    snprintf(wario_present, sizeof wario_present, "%s/wario-present", argv[1]);
+    snprintf(green_led, sizeof green_led, "%s/green-led", argv[1]);
     snprintf(wifi_flag, sizeof wifi_flag, "%s/ssh-wifi", argv[1]);
     snprintf(awake_flag, sizeof awake_flag, "%s/ssh-wifi.awake", argv[1]);
     snprintf(power_state, sizeof power_state, "%s/state", argv[1]);
@@ -501,25 +505,48 @@ int main(int argc, char **argv) {
     char log[512], state[64];
 
     cover_test();
+    put(wario_present, "0\n");
+    put(green_led, "1\n");
     double t = sleep_once(log, sizeof log);
     get(power_state, state, sizeof state);
     check(!strcmp(state, "mem\n"), "without the flags it suspends");
     check(t < AWAKE_SECS, "without the flags it suspends at once");
     check(suspend_logged(log), "a suspend logs Suspend and Resume with the battery");
+    get(green_led, state, sizeof state);
+    check(!strcmp(state, "0\n"), "battery suspend clears the green power LED");
+    put(green_led, "1\n");
+    board_is_pw4 = 1;
+    standby_led_off();
+    board_is_pw4 = 0;
+    get(green_led, state, sizeof state);
+    check(!strcmp(state, "1\n"), "PW4 leaves Wario indicator untouched");
+    unlink(wario_present);
+    standby_led_off();
+    get(green_led, state, sizeof state);
+    check(!strcmp(state, "1\n"), "unknown charger presence leaves indicator untouched");
 
     put(wifi_flag, "");
     put(awake_flag, "");
+    put(wario_present, "0\n");
+    put(green_led, "1\n");
     press_power();
     t = sleep_once(log, sizeof log);
     get(power_state, state, sizeof state);
     check(!state[0] && !log[0], "keep on while asleep: the power button wakes it without a suspend");
     check(t < AWAKE_SECS, "the power button wakes it at once");
+    get(green_led, state, sizeof state);
+    check(!strcmp(state, "0\n"), "battery standby with SSH keep-awake clears the green power LED");
+    put(green_led, "1\n");
+    put(wario_present, "1\n");
 
     t = sleep_once(log, sizeof log);
     get(power_state, state, sizeof state);
     check(t >= AWAKE_SECS && t < AWAKE_SECS + 2, "keep on while asleep stays up for AWAKE_SECS");
     check(!strcmp(state, "mem\n"), "then it suspends anyway");
     check(suspend_logged(log), "and logs that suspend");
+    get(green_led, state, sizeof state);
+    check(!strcmp(state, "1\n"), "standby preserves a connected charger indicator");
+    unlink(wario_present);
 
     /* The kernel refuses (a directory can't be opened for writing): the
      * Kindle waits for the button, and the log still has its pair. */
