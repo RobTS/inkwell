@@ -25,6 +25,8 @@ The zip holds two folders, `linux` and `documents`. It needs about 1.5 GB of fre
 2. Copy both folders to the drive and replace the files that are there. Do not replace `linux/timezone` if you changed it: the zip's copy says UTC. Your Wi-Fi networks, reading places, highlights and notes are not in the zip, so they stay.
 3. Eject the Kindle and restart it from its menu. It starts the new Inkwell.
 
+**Common RC.4 fix.** The Wario green power/status LED is cleared before battery standby, addressing a kernel race where suspend cancels the power button’s delayed LED-off work. The patch was confirmed on a physical PW3 and experimental PW2; the released Common image still targets PW3 and PW4. Charging indicators are preserved and the PW4 path is unchanged. See #94 and #95.
+
 **Release validation**
 
 The dedicated PW4 v1.9.0 release is promoted from the physical RC.3 tests on 5.18.1 and 5.12.4; the final versioned package is built from the same runtime source. The Common v1.8.0 candidate remains feature-frozen for physical testing on PW3 and PW4. Report the exact edition, device model and stock firmware version. Check installation or OTA from a previous beta, Home and app launch, sleep/wake and Wi-Fi reconnect, Books status and retained user data, rollback, and returning to the stock Kindle UI. On PW4, test normal behavior before enabling optional power saving; Bluetooth is optional and limited to firmware 5.12.4 (build 360278). Use a backup of your own files before testing. Hibernation and Firefox remain separate experimental proposals.
